@@ -468,13 +468,155 @@ function normalizeMultilineLinks(markdown: string): string {
 // 注册
 // ============================================================================
 
-export const MARKDOWN_ENHANCE_MESSAGE_TYPES: readonly string[] = [
+export const MARKDOWN_ENHANCE_MESSAGE_TYPES = [
 	"user",
 	"assistant",
 	"assistant-thinking",
 	"custom",
 	"summary",
-];
+] as const;
+
+// ============================================================================
+// 黏行 markdown 修复（SWE-2 / RL 后模型常见缺陷）
+// ============================================================================
+//
+// 症状：模型输出里 `##`、表格、``` 紧贴前一行非空字符，marked 按规则不识别，
+// 整段退化为纯文本。例如 SWE-2 实际产出：
+//   `...可能不一样：##你想要的"渲染"是哪种？**A.占位符...`
+//   `...粘贴即卡”。##三个选择|选项|效果||---|---|`
+//
+// 修复策略（保守，只在确证是 markdown 结构时插换行）：
+//   1. `##`/`###`/`####`/`#####`/`######` 在**行中**出现，且后面跟至少一个
+//      非空白非`#`字符 → 前面补 `\n\n`（marked 要求标题独占一行）
+//   2. 行中首次出现 `|` 且**这一行**匹配 `\|(.+\|)+` 表头形状，且**下一行**
+//      是 `\s*\|[\s\-|:]+\|\s*$` 分隔行 → 表头前补 `\n\n`
+//   3. ` ``` `（3+ 反引号）出现在行中，后面跟语言标识或换行 → 前补 `\n\n`
+//
+// 不做：
+//   - 不拆 `##` 出现在代码块/行内代码里（用 fence 状态判断）
+//   - 不改 user 消息（用户可能就是要显示 `##` 字面量）
+//   - 流式中不跑（每帧重排代价大，等完成后一次性修复）
+//   - 不处理 `[#image N]` 等占位符（没有 ##/table 结构，自然跳过）
+//
+// 恒等：输入已经分行规范的 markdown，输出与输入逐字符相同。
+
+/** 标题候选：`##` 到 `######`，后面必须接非`#`非空白字符（避免误伤 `###` 注释）。 */
+const RESCUE_HEADING_RE = /(#{2,6})(?=[^#\s])/g;
+/** 表格分隔行：`|---|:---:|---:|` 允许空白、对齐冒号。 */
+const RESCUE_TABLE_SEP_RE = /^\s*\|[\s\-:|]+\|\s*$/;
+/** 代码块 fence 开头：` ``` `（3+），允许缩进 ≤3，后面只能跟语言/标题。 */
+const RESCUE_FENCE_RE = /^( {0,3})(`{3,}|~{3,})([^`~]*)$/;
+
+/**
+ * 把「黏在上一行」的 markdown 结构前补一个空行。
+ * 逐行处理，fences 状态跟踪，只在普通段落中做。
+ */
+export function rescueInlineStructure(markdown: string): string {
+	const lines = markdown.split("\n");
+	const out: string[] = [];
+	let inFence = false;
+
+	for (let i = 0; i < lines.length; i++) {
+		const line = lines[i]!;
+		// fence 判定要求整行是 ```...（可选语言/标题）。
+		// 后面跟非语言字符（如 ```**bold**）的视同普通行，否则会把
+		// 后续内容错吞成 fence 内容。RESCUE_FENCE_RE 已限制第三组不能含 `~。
+		const fenceMatch = line.match(RESCUE_FENCE_RE);
+		if (fenceMatch) {
+			const rest = fenceMatch[3]!.trim();
+			// 关 fence 行：只剩 ```（或对应 ~）后面无内容
+			const isClose = rest === "";
+			if (!inFence) {
+				// 开 fence 要求 rest 是「像 language/infostring」——
+				// ```ts / ```js foo=1 合法；```**bold** / ```因为当时注释 不是。
+				// 启发：不含强调/括号字符，且 rest 长度 ≤ 30（language 不会这么长）。
+				const looksLikeInfo = !/[*_[\]{}()]/.test(rest) && rest.length <= 30;
+				if (looksLikeInfo) inFence = true;
+			} else if (isClose) {
+				inFence = false;
+			}
+			out.push(line);
+			continue;
+		}
+		if (inFence) {
+			out.push(line);
+			continue;
+		}
+
+		// 检测「本行内是否黏了 markdown 结构」——按从左到右顺序找所有插入点。
+		// 同一行可能有多个结构（`foo ## h1 ... ## h2`），需要全部拆开。
+		const splits: Array<{ at: number; insert: "\n" | "none" }> = [];
+		const push = (at: number, insert: "\n" | "none" = "\n") => {
+			if (at > 0 && !splits.some((s) => s.at === at)) splits.push({ at, insert });
+		};
+
+		// 规则1：行中 ##~###### 标题
+		for (const m of line.matchAll(RESCUE_HEADING_RE)) {
+			const idx = m.index;
+			if (idx === 0) continue;
+			const prev = line[idx - 1]!;
+			if (/\s/.test(prev)) continue; // `foo ## bar` 不救
+			// `foo**bold**##h` 中 ## 前是 `*`：但 ** 已闭合，应该拆。
+			// 真正不能拆的是 `` ` `` 行内代码和 `_` 强调（_ 无闭合对偶特性）。
+			if (/[`_]/.test(prev)) continue;
+			const after = line.slice(idx + m[0].length);
+			if (!after.trim()) continue;
+			push(idx);
+		}
+
+		// 规则2：行中表格分隔 + 表头
+		// 情况A：分隔行在下一行，本行第一个 | 前补空行
+		if (line.includes("|") && i + 1 < lines.length && RESCUE_TABLE_SEP_RE.test(lines[i + 1]!)) {
+			const firstPipe = line.indexOf("|");
+			if (firstPipe > 0) {
+				const tail = line.slice(firstPipe);
+				const cells = tail.split("|").filter((c) => c.trim());
+				if (cells.length >= 2) push(firstPipe);
+			}
+		}
+		// 情况B：表头 |h1|h2| 和分隔 |---|---| 黏在同一行
+		// （SWE-2 常写成 `...##三个选择|选项|效果||---|---|`）
+		// 检测 `|x...||-+`：||后紧跟 - 序列即分隔行起点。
+		// 分隔行与表头行必须紧邻（无空行）；表头前面才插空行。
+		if (line.includes("|")) {
+			// 匹配 `||-+`：前一个 | 是表头末，后一个 | 是分隔行首
+			const m2 = /\|\|\s*[-:]/.exec(line);
+			if (m2) {
+				// 分隔起点 = 第二个 |（m2.index+1 是分隔行首的 |）
+				const sepStart = m2.index + 1;
+				splits.push({ at: sepStart, insert: "none" }); // 紧邻，无空行
+				const firstPipe = line.indexOf("|");
+				// 表头前有空行才符合规范
+				if (firstPipe > 0 && !/\s/.test(line[firstPipe - 1]!)) push(firstPipe);
+			}
+		}
+
+		// 规则3：行中 ``` fence（不在行首，前面有非空字符）
+		// search 只返回首个匹配——若行首就是 ```（前面行已拆出），
+		// 它会被跳过但后面的 ``` 也要找，所以用 matchAll 全量扫描。
+		for (const fm of line.matchAll(/(?<!`)`{3,}(?!`)/g)) {
+			const fenceIdx = fm.index!;
+			if (fenceIdx === 0) continue;
+			const prev = line[fenceIdx - 1]!;
+			// 只挡 `` ` ``（行内代码）和 `_`（强调），**~ # 后可拆
+			if (!/\s/.test(prev) && !/[`_]/.test(prev)) push(fenceIdx);
+		}
+
+		if (splits.length === 0) {
+			out.push(line);
+			continue;
+		}
+		splits.sort((a, b) => a.at - b.at);
+		let cursor = 0;
+		for (const { at, insert } of splits) {
+			out.push(line.slice(cursor, at));
+			if (insert === "\n") out.push(""); // 空行
+			cursor = at;
+		}
+		out.push(line.slice(cursor));
+	}
+	return out.join("\n");
+}
 
 /** Pure conversion so the package entry point can share Pi's single transformer slot. */
 export function transformMarkdown(
@@ -487,6 +629,8 @@ export function transformMarkdown(
 	markdown = normalizeMultilineLinks(markdown);
 	if (isStreaming) return markdown;
 	markdown = deCircled(markdown);
+	// assistant 专用：黏行结构补齐（SWE-2 类模型缺陷）
+	if (messageType === "assistant") markdown = rescueInlineStructure(markdown);
 	return renderDiagrams(markdown, context);
 }
 
@@ -515,11 +659,12 @@ export default function (pi: ExtensionAPI): void {
 			// 全部透传原生。仅 user 消息再走紧凑单段兜底（c7074c5 回归保护）。
 			markdown = rewriteDisplayEnvironments(markdown);
 			if (messageType === "user") markdown = renderUserMath(markdown);
+			// 0.6 黏行结构补齐（assistant 专用；SWE-2 类模型常把 ##/表格/```
+			// 写进同一物理行，marked 按规则不识别。只在 assistant 完成态跑。
+			if (messageType === "assistant") markdown = rescueInlineStructure(markdown);
 			// 1. Mermaid 方言渲染
 			return renderDiagrams(markdown, context);
 		},
-		// @ts-expect-error pi ≥1.5.x 支持第二参 options（messageTypes）；类型声明未跟进，
-		// 旧版实现只取第一参，多余的 options 被忽略，行为不变。
 		{ messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] },
 	);
 }

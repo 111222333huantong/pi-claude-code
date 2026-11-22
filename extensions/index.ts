@@ -44,7 +44,6 @@ export function configureMarkdownRendering(
 			copy?.noteSource(context);
 			return enableMarkdownEnhance ? transformMarkdown(markdown, context) : markdown;
 		},
-		// @ts-expect-error pi ≥1.5.x 支持第二参 messageTypes；类型声明未跟进。
 		{ messageTypes: enableMarkdownEnhance ? MARKDOWN_ENHANCE_MESSAGE_TYPES : ["assistant"] },
 	);
 }

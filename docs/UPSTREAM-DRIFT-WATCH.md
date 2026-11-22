@@ -6,7 +6,13 @@
 
 ## 一、pi 上游正在落地的两个结构性改动
 
-### 1. PR #11598（已合并方向）：transcript 虚拟化
+> **2026-11-19 状态更新**：#11598 已 **Closed（未合并）**——Philogag 的
+> 虚拟化实现未被采纳，但 #9549 仍 open，虚拟化方向大概率换实现继续走。
+> #11968 已 **Merged（2026-11-16，commit `b7bb7ca`）**，将随下个版本
+> （1.5.3+）落地——当前 npm 最新为 1.5.2（2026-11-10），**尚未包含**。
+> 升级 pi ≥1.5.3 时，`tool-mouse` 恒等比较失效问题（下述）必须实机验证。
+
+### 1. PR #11598（已关闭，未合并）：transcript 虚拟化
 
 > entries become build factories；宽度变化不再逐条 remeasure。
 
@@ -24,7 +30,7 @@
   transcript-gutter 三条押注需要整体重估；届时很可能要换策略——不扫
   树而订阅「组件 build 事件」（如果上游暴露）或只作用于窗口内。
 
-### 2. PR #11968（open，2026-11-09）：fullscreen scroll O(viewport)
+### 2. PR #11968（**已合并 2026-11-16**，commit `b7bb7ca`）：fullscreen scroll O(viewport)
 
 - 现状：fullscreen `doRender` 每帧 `renderLayoutFrame(root,...)`，
   `LayoutContext.renderCache = new Map()` **每帧新建**（layout.js:285），
@@ -36,6 +42,9 @@
   复用，恒等比较会在「内容没变但位置变了」时给出错误的缓存命中。
   落地前需要复查：`state.layout !== tui.currentLayout` 可能不再安全，
   需要换成「layout 版本号 / scrollTop 纳入缓存键」。
+- **行动（升级 pi ≥1.5.3 时）**：滚动后 hover/sticky 若出现「位置变了
+  但高亮/缓存没更新」即为此问题；验证 interaction.ts 两处与
+  sticky-prompt.ts 两处的缓存键。
 
 ## 二、Codex scroll-region（DECSTBM）路线的终端兼容性教训
 
@@ -84,16 +93,17 @@ difftastic 把 diff 建模为**两棵语法树上的 DAG 最短路**（tree-sitt
 ## 五、对押注清单的结论
 
 本轮在 `PATCH_BETS` 里给 `tool-mouse` / `main-screen-do-render` 补了
-上游动向注解。**风险排序**：
+上游动向注解。**风险排序（已按 2026-11-19 PR 状态更新）**：
 
-1. `tool-grouping` + `tool-execution`（#11598 虚拟化直击）
-2. `tool-mouse`（#11968 恒等失效语义 + #11598 视口外无组件）
+1. `tool-mouse`（#11968 **已合并**——恒等失效语义将在下个版本生效，
+   最紧迫；#11598 关闭则视口外无组件风险暂时后移）
+2. `tool-grouping` + `tool-execution`（#9549 虚拟化仍 open，实现待定）
 3. `assistant-message`（虚拟化后 updateContent 仍需要，但 markdownSlots
    复用语义可能随窗口化变化）
 4. `transcript-gutter`（虚拟化后容器识别方式需要重估）
 
-升级 pi 到含 #11598/#11968 的版本时，以上四条必须实机验证，
-不能只跑单元测试（测试 harness 不是窗口化容器）。
+升级 pi 到含 #11968（≥1.5.3）或后续虚拟化的版本时，以上四条必须
+实机验证，不能只跑单元测试（测试 harness 不是窗口化容器）。
 
 ## 六、第三轮补充（2026-11 继续调研）
 

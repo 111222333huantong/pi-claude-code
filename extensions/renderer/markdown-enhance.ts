@@ -1,8 +1,12 @@
+import { existsSync } from "node:fs";
+import { isAbsolute, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import type {
 	ExtensionAPI,
 	MarkdownTransformContext,
 	Theme,
 } from "@earendil-works/pi-coding-agent";
+import { hyperlink } from "@earendil-works/pi-tui";
 import { diagramKind, render as renderMermaid, sourceBox } from "grok-mermaid";
 import { getMarkdownPrototype } from "../compat/pi-internals.ts";
 import { installCodeBlockBox } from "./tool/code-block.ts";
@@ -29,6 +33,60 @@ type MarkdownThemeShape = {
 const CODE_BG_PATCHED = Symbol.for("pi-claude-code:markdown-code-bg");
 
 let activeTheme: Theme | undefined;
+let activeCwd: string | undefined;
+
+// ============================================================================
+// ./path 行内 code → OSC8 文件链接（OpenCode inlineCodeKind 移植）
+// ============================================================================
+//
+// OpenCode 的 markdown CSS 在 `:not(pre)>code` 里看到「看起来是文件路径」的
+// 文本时，给 `<code>` 加 `code-path` class → 点击走 IDE 打开。判定条件：
+//   - 以 `./`、`../`、`~/` 开头
+//   - 或匹配常见文件名白名单（README、Makefile、Dockerfile 等）
+//   - 存在该文件才变色（不存在的路径保持普通 code 样式）
+//
+// TUI 版：codespan 渲染阶段把文本包 OSC8 file:// 超链接。判定保守——
+// 只认 `./`、`../`、`~/`、绝对路径 `/`、`README`/`Makefile`/`Dockerfile` 等
+// 强信号；用 existsSync 验证文件真实存在，不存在则保持原样。
+//
+// 复用 codespan 的 theme.code 出口——我们已经在 patchedRender 里 wrap
+// theme.code 做背景胶囊，顺手把路径检测也放这里。
+
+const PATH_LIKE_RE =
+	/^(?:\.{1,2}\/|~\/|\/(?!\/)|(?:README|Makefile|Dockerfile|LICENSE|CHANGELOG|CONTRIBUTING|package\.json|tsconfig\.json|Cargo\.toml|go\.mod|requirements\.txt|setup\.py|pyproject\.toml)(?:\.[a-zA-Z]+)?$)/;
+
+/** 判 text 像文件路径（保守，减少误判）。 */
+export function looksLikePath(text: string): boolean {
+	if (!text || text.length > 256) return false;
+	// 排除明显非 path：含空格、控制字符、ANSI
+	if (/[\s\x00-\x1f]/.test(text)) return false;
+	return PATH_LIKE_RE.test(text);
+}
+
+/** 把 text 解析成 cwd 下的绝对路径，存在返回 file:// URL。 */
+export function resolvePathUrl(text: string, cwdOverride?: string): string | undefined {
+	const cwd = cwdOverride ?? activeCwd ?? process.cwd();
+	let abs: string;
+	try {
+		if (text.startsWith("~/")) {
+			const home = process.env.HOME ?? "";
+			if (!home) return undefined;
+			abs = resolve(home, text.slice(2));
+		} else if (isAbsolute(text)) {
+			abs = text;
+		} else {
+			abs = resolve(cwd, text);
+		}
+	} catch {
+		return undefined;
+	}
+	if (!existsSync(abs)) return undefined;
+	try {
+		return pathToFileURL(abs).toString();
+	} catch {
+		return undefined;
+	}
+}
 
 function installMarkdownThemeEnhance(pi: ExtensionAPI): void {
 	const prototype = getMarkdownPrototype() as
@@ -41,9 +99,11 @@ function installMarkdownThemeEnhance(pi: ExtensionAPI): void {
 	if (typeof pi.on === "function") {
 		pi.on("session_start", (_event, ctx) => {
 			activeTheme = ctx.ui.theme as Theme;
+			activeCwd = ctx.cwd as string | undefined;
 		});
 		pi.on("session_shutdown", () => {
 			activeTheme = undefined;
+			activeCwd = undefined;
 		});
 	}
 
@@ -66,7 +126,21 @@ function installMarkdownThemeEnhance(pi: ExtensionAPI): void {
 		if (!canEnhance) return original.call(this, width);
 		try {
 			themeObj![CODE_BG_PATCHED] = true;
-			themeObj!.code = (text: string) => bgFn(inner(text));
+			themeObj!.code = (text: string) => {
+				const styled = bgFn(inner(text));
+				// ./path → OSC8 file:// 链接（OpenCode inlineCodeKind 移植）
+				if (looksLikePath(text)) {
+					const url = resolvePathUrl(text);
+					if (url) {
+						try {
+							return hyperlink(styled, url);
+						} catch {
+							return styled;
+						}
+					}
+				}
+				return styled;
+			};
 		} catch {
 			return original.call(this, width);
 		}

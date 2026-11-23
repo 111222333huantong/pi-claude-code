@@ -755,14 +755,6 @@ export function rescueInlineStructure(markdown: string): string {
 				const firstPipe = line.indexOf("|");
 				// 表头前有空行才符合规范
 				if (firstPipe > 0 && !/\s/.test(line[firstPipe - 1]!)) push(firstPipe);
-				// 分隔行后还有数据行（如 `|---|---||bg|有|`）→ 在分隔行末的
-				// `||` 后再拆一次，让数据行独占一行
-				const afterSep = line.slice(sepStart);
-				const sepEnd = afterSep.search(/\|\s*\|/);
-				if (sepEnd > 0) {
-					const dataStart = sepStart + sepEnd + 1;
-					if (dataStart < line.length) splits.push({ at: dataStart, insert: "soft" });
-				}
 			}
 		}
 

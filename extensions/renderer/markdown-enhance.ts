@@ -545,33 +545,23 @@ export function rescueInlineStructure(markdown: string): string {
 
 		// 检测「本行内是否黏了 markdown 结构」——按从左到右顺序找所有插入点。
 		// 同一行可能有多个结构（`foo ## h1 ... ## h2`），需要全部拆开。
-		const splits: Array<{ at: number; insert: "\n" | "soft" | " " }> = [];
-		const push = (at: number, insert: "\n" | "soft" | " " = "\n") => {
+		const splits: Array<{ at: number; insert: "\n" | "none" }> = [];
+		const push = (at: number, insert: "\n" | "none" = "\n") => {
 			if (at > 0 && !splits.some((s) => s.at === at)) splits.push({ at, insert });
 		};
 
 		// 规则1：行中 ##~###### 标题
 		for (const m of line.matchAll(RESCUE_HEADING_RE)) {
 			const idx = m.index;
-			const prev = idx > 0 ? line[idx - 1]! : "";
-			// 行首的 ##：若 ## 后无空格（如 `##标题`），marked 不识别 → 在 ## 后插空格。
-			// 行中的 ##：prev 是 `` ` `` 或 `_` 不拆（行内代码/强调），其他情况前补空行。
-			const hashes = m[0];
-			const after = line.slice(idx + hashes.length);
-			const needsSpace = after.length > 0 && !/^\s/.test(after);
-			if (idx === 0) {
-				if (needsSpace && after.trim()) {
-					// `##标题` → `## 标题`
-					splits.push({ at: idx + hashes.length, insert: " " });
-				}
-				continue;
-			}
+			if (idx === 0) continue;
+			const prev = line[idx - 1]!;
 			if (/\s/.test(prev)) continue; // `foo ## bar` 不救
+			// `foo**bold**##h` 中 ## 前是 `*`：但 ** 已闭合，应该拆。
+			// 真正不能拆的是 `` ` `` 行内代码和 `_` 强调（_ 无闭合对偶特性）。
 			if (/[`_]/.test(prev)) continue;
+			const after = line.slice(idx + m[0].length);
 			if (!after.trim()) continue;
 			push(idx);
-			// 若 ## 后也没空格，顺便补上
-			if (needsSpace) splits.push({ at: idx + hashes.length, insert: " " });
 		}
 
 		// 规则2：行中表格分隔 + 表头
@@ -594,8 +584,7 @@ export function rescueInlineStructure(markdown: string): string {
 			if (m2) {
 				// 分隔起点 = 第二个 |（m2.index+1 是分隔行首的 |）
 				const sepStart = m2.index + 1;
-				// 分隔行与表头行紧邻（无空行）→ soft 换行，不插空行
-				splits.push({ at: sepStart, insert: "soft" });
+				splits.push({ at: sepStart, insert: "none" }); // 紧邻，无空行
 				const firstPipe = line.indexOf("|");
 				// 表头前有空行才符合规范
 				if (firstPipe > 0 && !/\s/.test(line[firstPipe - 1]!)) push(firstPipe);
@@ -617,25 +606,14 @@ export function rescueInlineStructure(markdown: string): string {
 			out.push(line);
 			continue;
 		}
-		// 先按字符级拼接整行：splits 里 ' ' 直接嵌入到当前位置，'\n' 切行。
-		// 之前的 out.push 模型会把 `## ` 和标题错拆成两行。
 		splits.sort((a, b) => a.at - b.at);
 		let cursor = 0;
-		let pending = "";
 		for (const { at, insert } of splits) {
-			pending += line.slice(cursor, at);
-			if (insert === "\n") {
-				out.push(pending, "");
-				pending = "";
-			} else if (insert === "soft") {
-				out.push(pending);
-				pending = "";
-			} else if (insert === " ") {
-				pending += " ";
-			}
+			out.push(line.slice(cursor, at));
+			if (insert === "\n") out.push(""); // 空行
 			cursor = at;
 		}
-		out.push(pending + line.slice(cursor));
+		out.push(line.slice(cursor));
 	}
 	return out.join("\n");
 }

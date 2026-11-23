@@ -655,8 +655,8 @@ export const MARKDOWN_ENHANCE_MESSAGE_TYPES = [
 //
 // 恒等：输入已经分行规范的 markdown，输出与输入逐字符相同。
 
-/** 标题候选：`##` 到 `######`，后面必须接非`#`非空白字符（避免误伤 `###` 注释）。 */
-const RESCUE_HEADING_RE = /(#{2,6})(?=[^#\s])/g;
+/** 标题候选：`##` 到 `######`，后面必须接非`#`字符（`##` 或 `## 标题` 都合法）。 */
+const RESCUE_HEADING_RE = /(#{2,6})(?=[^#])/g;
 /** 表格分隔行：`|---|:---:|---:|` 允许空白、对齐冒号。 */
 const RESCUE_TABLE_SEP_RE = /^\s*\|[\s\-:|]+\|\s*$/;
 /** 代码块 fence 开头：` ``` `（3+），允许缩进 ≤3，后面只能跟语言/标题。 */
@@ -724,8 +724,9 @@ export function rescueInlineStructure(markdown: string): string {
 			if (/\s/.test(prev)) continue; // `foo ## bar` 不救
 			if (/[`_]/.test(prev)) continue;
 			if (!after.trim()) continue;
+			// ## 后有空格（`## 标题`）也是合法标题——marked 要求标题独占一行，
+			// 所以 prev 非空白时 prev 前补空行；## 后无空格则顺便补上。
 			push(idx);
-			// 若 ## 后也没空格，顺便补上
 			if (needsSpace) splits.push({ at: idx + hashes.length, insert: " " });
 		}
 

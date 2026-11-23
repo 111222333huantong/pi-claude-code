@@ -1,6 +1,87 @@
-import type { ExtensionAPI, MarkdownTransformContext } from "@earendil-works/pi-coding-agent";
+import type {
+	ExtensionAPI,
+	MarkdownTransformContext,
+	Theme,
+} from "@earendil-works/pi-coding-agent";
 import { diagramKind, render as renderMermaid, sourceBox } from "grok-mermaid";
+import { getMarkdownPrototype } from "../compat/pi-internals.ts";
 import { installCodeBlockBox } from "./tool/code-block.ts";
+
+// ============================================================================
+// markdownTheme 视觉增强（OpenCode 风）
+// ============================================================================
+//
+// pi 的 getMarkdownTheme() 只用 mdCode 做前景色——行内 code 与普通文本视觉
+// 区分度低。OpenCode 给 code 套一层「8% base 色背景」胶囊，一眼可辨。
+//
+// 实现：ESM module namespace 冻结，`getMarkdownTheme` 不可覆写。改为 patch
+// `Markdown.prototype.render`——进函数时把 `this.theme.code` 换成
+// `theme.bg("selectedBg", original(text))`，出函数还原。每次 render 独立
+// 包一层，不影响同一个 markdownTheme 在其他实例上的复用。
+//
+// theme 字段是 TS private 但 JS 运行时可访问；session_start 时抓
+// ctx.ui.theme 存模块级，markdownTheme 用它包 code 背景。
+
+type MarkdownThemeShape = {
+	code?: (text: string) => string;
+};
+
+const CODE_BG_PATCHED = Symbol.for("pi-claude-code:markdown-code-bg");
+
+let activeTheme: Theme | undefined;
+
+function installMarkdownThemeEnhance(pi: ExtensionAPI): void {
+	const prototype = getMarkdownPrototype() as
+		| ({ theme?: MarkdownThemeShape } & Record<string | symbol, unknown>)
+		| undefined;
+	if (!prototype) return;
+	if ((prototype.render as unknown as Record<symbol, unknown>)?.[CODE_BG_PATCHED]) return;
+
+	// session_start 时抓 ctx.ui.theme 存模块级，markdownTheme 用它包 code 背景。
+	if (typeof pi.on === "function") {
+		pi.on("session_start", (_event, ctx) => {
+			activeTheme = ctx.ui.theme as Theme;
+		});
+		pi.on("session_shutdown", () => {
+			activeTheme = undefined;
+		});
+	}
+
+	const original = prototype.render as unknown as ((width: number) => string[]) | undefined;
+	if (typeof original !== "function") return;
+
+	prototype.render = function patchedRender(
+		this: { theme?: MarkdownThemeShape },
+		width: number,
+	): string[] {
+		const themeObj = this.theme as (MarkdownThemeShape & Record<symbol, unknown>) | undefined;
+		const inner = themeObj?.code;
+		const theme_ = activeTheme;
+		const bgFn =
+			theme_ && typeof theme_.bg === "function"
+				? (text: string) => theme_.bg("selectedBg", text)
+				: undefined;
+		const canEnhance =
+			typeof inner === "function" && typeof bgFn === "function" && !themeObj?.[CODE_BG_PATCHED];
+		if (!canEnhance) return original.call(this, width);
+		try {
+			themeObj![CODE_BG_PATCHED] = true;
+			themeObj!.code = (text: string) => bgFn(inner(text));
+		} catch {
+			return original.call(this, width);
+		}
+		try {
+			return original.call(this, width);
+		} finally {
+			if (themeObj) {
+				themeObj.code = inner;
+				delete themeObj[CODE_BG_PATCHED];
+			}
+		}
+	} as unknown as typeof original;
+
+	(prototype.render as unknown as Record<symbol, unknown>)[CODE_BG_PATCHED] = true;
+}
 
 // ============================================================================
 // Mermaid 方言渲染
@@ -657,6 +738,8 @@ export function transformMarkdown(
 }
 
 export default function (pi: ExtensionAPI): void {
+	// markdownTheme：行内 code 背景胶囊（OpenCode 视觉）。
+	installMarkdownThemeEnhance(pi);
 	// 代码块套框（Markdown.render 后处理，与 transformer 槽位无关）。
 	installCodeBlockBox();
 	// 注意：pi 每个扩展只有一个 markdownTransformer 槽位，多次注册会互相覆盖，

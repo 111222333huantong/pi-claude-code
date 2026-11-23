@@ -10,14 +10,14 @@ const SWE2 = `我懂了——**"渲染"在这里有两个含义**，你之前理
 | **B.保持现状** |\`[#imageN]\`只在文本里，图片走预览卡片（Ctrl+O看） |
 | **C.改\`submittedPreviewStyle:"raw"\`** |提交后图片直接在消息流里铺开，不用Ctrl+O|你要哪个？我倾向**C**——提交后图片就铺开，比collapsible友好。`;
 
-test("rescue ## 黏行：## 前补空行", () => {
+test("rescue ## 黏行：## 前补空行，## 后无空格时补空格", () => {
 	const out = rescueInlineStructure(SWE2);
-	// ##你想要的"渲染"是哪种 → 应独立成行
-	assert.match(out, /\n\n##你想要的"渲染"是哪种/);
+	// ##你想要的"渲染"是哪种 → 应独立成行（## 后补空格符合 marked 规范）
+	assert.match(out, /\n\n## 你想要的"渲染"是哪种/);
 	// ##看你的截图里 → 独立成行
-	assert.match(out, /\n\n##看你的截图里/);
+	assert.match(out, /\n\n## 看你的截图里/);
 	// ##三个选择 → 独立成行
-	assert.match(out, /\n\n##三个选择/);
+	assert.match(out, /\n\n## 三个选择/);
 });
 
 test("rescue 表格：表头前补空行", () => {
@@ -44,6 +44,21 @@ test("恒等：已经规范的 markdown 不变", () => {
 test("不破坏行内 `##` 代码引用", () => {
 	const inline = "C# 是语言，注释用 `## note` 表示";
 	assert.equal(rescueInlineStructure(inline), inline);
+});
+
+test("行首 `##标题`（## 后无空格）→ `## 标题`", () => {
+	const input = "##标题无空格";
+	assert.equal(rescueInlineStructure(input), "## 标题无空格");
+});
+
+test("行首 `## `（已规范）不变", () => {
+	const input = "## 标题";
+	assert.equal(rescueInlineStructure(input), "## 标题");
+});
+
+test("`a#b`（单个 #）不拆", () => {
+	const input = "C# 语言";
+	assert.equal(rescueInlineStructure(input), "C# 语言");
 });
 
 test("不破坏 fence 内的 `##`", () => {

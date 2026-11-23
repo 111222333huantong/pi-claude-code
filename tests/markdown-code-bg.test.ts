@@ -55,7 +55,7 @@ test("inline code 加 bg", () => {
 test("theme 还原但渲染结果保留 bg（cache 语义正确）", () => {
 	const md = new Markdown("hello `foo`", 0, 0, mockTheme);
 	patchedRender(md, 80);
-	const themeObj = (md as any).theme as typeof mockTheme & Record<symbol, unknown>;
+	const themeObj = (md as any).theme as typeof mockTheme;
 	// theme.code 已还原（patched 状态清理）
 	assert.equal(themeObj[CODE_BG_PATCHED], undefined);
 	// 但渲染输出里 bg 依然生效——这正是我们要的：渲染结果保留背景

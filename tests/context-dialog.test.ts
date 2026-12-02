@@ -435,7 +435,9 @@ test("showTextPreview scrollbar supports press and drag", async () => {
 type ContextOverlayEntry = { component: any; done: (action?: unknown) => void };
 
 /** /context 主弹框与预览共用 harness：每次 ui.custom 同步挂载一个 overlay 并记录。 */
-function contextDialogHarness(options: { mode?: string; sessionEntries?: unknown[] } = {}) {
+function contextDialogHarness(
+	options: { mode?: string; sessionEntries?: unknown[]; hiddenTools?: string[] } = {},
+) {
 	const fg: Array<[string, string]> = [];
 	const bg: Array<[string, string]> = [];
 	const notifications: string[] = [];
@@ -474,6 +476,7 @@ function contextDialogHarness(options: { mode?: string; sessionEntries?: unknown
 		getSystemPromptOptions: () => ({
 			cwd: "/repo",
 			selectedTools: ["read"],
+			hiddenTools: options.hiddenTools,
 			toolSnippets: { read: "Read files" },
 			contextFiles: [{ path: "AGENTS.md", content: "cccc" }],
 			skills: [{ name: "ok", description: "desc", filePath: "/v" }],
@@ -880,4 +883,72 @@ test("showTextPreview falls back to notify when the TUI has no flash and reports
 	} finally {
 		setPreviewCopyImpl(null);
 	}
+});
+
+// 隐藏工具不进入模型请求；计数与系统提示预览必须使用相同的过滤集合。
+test("context breakdown skips declarations hidden by prepareLoadout", () => {
+	const ctxWith = (hiddenTools?: string[]) =>
+		({
+			getSystemPromptOptions: () => ({
+				selectedTools: ["codemode", "ask_user_question", "read"],
+				hiddenTools,
+			}),
+			getSystemPrompt: () => "",
+			sessionManager: {
+				buildSessionProjection: () => ({
+					entries: [
+						{
+							sourceEntry: { type: "message" },
+							messages: [
+								{
+									role: "system",
+									content: "",
+									toolsAdded: [{ name: "codemode" }, { name: "read" }],
+									toolsRemoved: [{ name: "read" }],
+								},
+							],
+						},
+					],
+				}),
+			},
+		}) as any;
+	const tools = [
+		{ name: "codemode", description: "Run JavaScript", parameters: { type: "object" } },
+		{ name: "ask_user_question", description: "Ask", parameters: { type: "object" } },
+		{ name: "read", description: "Read a file", parameters: { type: "object" } },
+	] as any;
+	const tokens = (ctx: any) =>
+		collectContextBreakdown(ctx, tools).parts.find((part) => part.label === "Tools definition")
+			?.tokens ?? 0;
+	const unfiltered = collectContextBreakdown(ctxWith(undefined), tools);
+	const filtered = collectContextBreakdown(ctxWith(["read"]), tools);
+
+	assert.ok(tokens(ctxWith(["read"])) < tokens(ctxWith(undefined)));
+	assert.match(filtered.previews.tools, /Definition: codemode/);
+	assert.match(filtered.previews.tools, /Definition: ask_user_question/);
+	assert.doesNotMatch(filtered.previews.tools, /Definition: read/);
+	assert.match(filtered.previews.systemPrompt, /"codemode"/);
+	assert.doesNotMatch(filtered.previews.systemPrompt, /"read"/);
+	assert.match(unfiltered.previews.systemPrompt, /"read"/);
+	assert.equal(tokens(ctxWith(["codemode", "ask_user_question", "read"])), 0);
+});
+
+test("context dialog row drops hidden tools", async () => {
+	const visible = contextDialogHarness();
+	const hidden = contextDialogHarness({ hiddenTools: ["read"] });
+	const row = (dialog: ReturnType<typeof contextDialogHarness>) =>
+		partRows(dialog.latest().component.render(64)).find((line) =>
+			line.includes("Tools definition"),
+		) ?? "";
+	const rowTokens = (line: string) => {
+		const match = line.match(/Tools definition\s+(\d+)\s/);
+		assert.ok(match, `行内没有 token 数：${line}`);
+		return Number(match[1]);
+	};
+
+	assert.ok(rowTokens(row(visible)) > 0);
+	assert.equal(rowTokens(row(hidden)), 0);
+	visible.latest().component.handleInput("\x1b");
+	hidden.latest().component.handleInput("\x1b");
+	await Promise.all([visible.running, hidden.running]);
 });

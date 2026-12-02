@@ -162,19 +162,27 @@ test("共享动画：后挂载的实例从当前帧续播而非从 0 重来", as
 	resetHeaderAnimation();
 });
 
-test("共享动画：单一定时器跑到末帧自停并标记完成", async () => {
+test("共享动画：单一定时器跑到末帧自停并标记完成", (t) => {
 	resetHeaderAnimation();
-	ensureHeaderAnimTick();
-	ensureHeaderAnimTick(); // 重复调用不产生第二个定时器
-	await sleep(350);
-	const mid = headerAnimState().frame;
-	assert.ok(mid >= 1 && mid <= 5, `单速推进（frame=${mid}），无双倍速`);
-	await sleep(1600);
-	const state = headerAnimState();
-	assert.equal(state.frame, 12);
-	assert.equal(state.done, true);
-	assert.equal(state.timer, undefined);
-	resetHeaderAnimation();
+	t.mock.timers.enable({ apis: ["setInterval"] });
+	try {
+		ensureHeaderAnimTick();
+		ensureHeaderAnimTick(); // 重复调用不产生第二个定时器
+		t.mock.timers.tick(600);
+		const mid = headerAnimState().frame;
+		assert.equal(mid, 5, `单速推进（frame=${mid}），无双倍速`);
+		t.mock.timers.tick(120 * 7);
+		const state = headerAnimState();
+		assert.equal(state.frame, 12);
+		assert.equal(state.done, false, "末帧在下一次 tick 才定格");
+		t.mock.timers.tick(120);
+		assert.equal(state.frame, 12);
+		assert.equal(state.done, true);
+		assert.equal(state.timer, undefined);
+	} finally {
+		resetHeaderAnimation();
+		t.mock.timers.reset();
+	}
 });
 
 test("禁用启动头时不清理其他扩展的 header", () => {

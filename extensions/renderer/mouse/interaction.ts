@@ -18,6 +18,7 @@ import {
 	markCompactRoundToolExpanded,
 	setHoveredCompactAssistant,
 } from "../compact-mode.ts";
+import { clearTableCopyHover } from "../table-copy.ts";
 import { isRichDiffComponent } from "../tool/diff/diff-renderer.ts";
 import { ToolGroupComponent } from "../tool/grouping.ts";
 import { isCollapseHintLine, setToolTuiFullscreen } from "../tool/names.ts";
@@ -237,6 +238,7 @@ function clearPendingCollapsePressOnMove(packet: SgrMousePacket): void {
 }
 
 function clearHoverState(): void {
+	clearTableCopyHover();
 	setHoveredToolCallId(null);
 	setHoveredToolGroup(null);
 	setHoveredThinking(null);
@@ -630,6 +632,7 @@ function handleFullscreenToolHover(tui: any, packet: SgrMousePacket): void {
 	const x = packet.col - 1;
 	const y = packet.row - 1;
 	let target: FullscreenHoverTarget | null = null;
+	let leaf: unknown;
 	const hit = fullscreenLeafAt(layout, x, y);
 	if (hit) {
 		const line = hit.box.lines?.[hit.localRow];
@@ -656,6 +659,7 @@ function handleFullscreenToolHover(tui: any, packet: SgrMousePacket): void {
 				contentWidth,
 			);
 			const component = componentHit?.component;
+			leaf = component;
 			const hintBox = collapsedHintHitbox(line, HINT_HITBOX_PAD_COLS);
 			const overHint = Boolean(
 				hintBox && packet.col >= hintBox.startCol && packet.col <= hintBox.endCol,
@@ -694,7 +698,7 @@ function handleFullscreenToolHover(tui: any, packet: SgrMousePacket): void {
 			}
 		}
 	}
-	applyFullscreenHover(tui, target);
+	applyFullscreenHover(tui, target, leaf);
 }
 
 /** 布局缺失，或焦点 overlay 还不在上一帧列表里：这份矩形不能拿来判点击。 */
@@ -755,6 +759,8 @@ function patchFullscreenViewportInput(tui: any): void {
 	if (typeof original !== "function") return;
 	tui[FULLSCREEN_VIEWPORT_PATCH] = true;
 	tui.handleViewportInput = function (this: any, data: string) {
+		// 官方失焦会清选区；同步熄灭表格复制按钮的 hover 状态。
+		if (data === FULLSCREEN_FOCUS_OUT && clearTableCopyHover()) tui.requestRender?.();
 		if (toolMouseInteractionActive() && tui.mode === "fullscreen") {
 			// 滚动输入（wheel/pageUp/end 等）后同步回到底部按钮显隐；
 			// 官方 viewport 会消费键盘，扩展监听器无法补偿，必须在这里调度。

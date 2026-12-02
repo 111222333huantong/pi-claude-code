@@ -1,6 +1,7 @@
 import type { ThinkingPreviewBlock } from "../../feature/compact-thinking.ts";
 import { patchRegistry, TOOL_HOVER_STATE_KEY } from "../../utils/patch-keys.ts";
 import { setHoveredCompactAssistant } from "../compact-mode.ts";
+import { retainTableCopyHover } from "../table-copy.ts";
 import type { ToolGroupComponent } from "../tool/grouping.ts";
 import {
 	type ExpandedToolIoView,
@@ -125,8 +126,12 @@ export type FullscreenHoverTarget =
 	  };
 
 /** 悬停状态变化才触发渲染（motion 事件密集，状态不变跳过）。 */
-export function applyFullscreenHover(tui: any, target: FullscreenHoverTarget | null): void {
-	let changed = false;
+export function applyFullscreenHover(
+	tui: any,
+	target: FullscreenHoverTarget | null,
+	leafComponent?: unknown,
+): void {
+	let changed = retainTableCopyHover(leafComponent);
 	const nextCallId =
 		target?.kind === "tool" && !target.component.expanded
 			? (target.component.toolCallId ?? null)

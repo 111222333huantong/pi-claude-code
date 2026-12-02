@@ -226,7 +226,7 @@ test("compact-style direct transformer calls still identify assistant body insta
 				),
 		});
 		assert.match(text(component), /Copy TSV/);
-		component.setText(TABLE + "\nStreaming tail");
+		component.setText(`${TABLE}\nStreaming tail`);
 		assert.match(text(component), /Copy TSV/);
 	} finally {
 		await host.stop();

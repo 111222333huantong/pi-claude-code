@@ -391,6 +391,16 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 	const liveSlotToolIds = new Set<string>();
 	const pendingFoldRounds = new Set<CompactRound>();
 	let uiRef: { requestRender?: (force?: boolean) => void } | undefined;
+	const requestRender = (): void => {
+		try {
+			// ExtensionUIContext 没有 requestRender；更新真实 TUI，保留 fullscreen 差分绘制。
+			const tui = getToolMouseTui();
+			if (typeof tui?.requestRender === "function") tui.requestRender();
+			else uiRef?.requestRender?.();
+		} catch {
+			/* 无 UI 或会话已失效 */
+		}
+	};
 	let roundTickUnsubscribe: (() => void) | null = null;
 	let lastRoundTickAt = 0;
 	/** round 摘要秒级时钟 + Running 扫光节奏（250ms，自备 tick 改走共享时钟）。 */
@@ -460,12 +470,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			lastRoundTickAt = now;
 			for (const round of allRounds()) retryDeferredFinalize(round);
 			settleStrandedRounds();
-			try {
-				// 非 force：保留 fullscreen 布局缓存和差分绘制。
-				uiRef?.requestRender?.();
-			} catch {
-				/* 无 UI */
-			}
+			requestRender();
 		});
 	};
 
@@ -542,7 +547,9 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			round.foldTimer = undefined;
 			round.settleUntil = undefined;
 			pendingFoldRounds.delete(round);
+			if (!patch.active) return;
 			renderRound(round);
+			requestRender();
 		}, FOLD_SETTLE_MS);
 	};
 
@@ -1745,6 +1752,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		},
 		refreshToolCallMessage(toolCallId: string | undefined) {
 			if (!patch.active || typeof toolCallId !== "string" || !toolCallId) return;
+			let refreshed = false;
 			for (const component of [...trackedAssistantComponents]) {
 				const message = component.lastMessage;
 				const contains =
@@ -1753,10 +1761,12 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 				if (!contains) continue;
 				try {
 					component.updateContent?.(message);
+					refreshed = true;
 				} catch {
 					trackedAssistantComponents.delete(component);
 				}
 			}
+			if (refreshed) requestRender();
 		},
 		settleIdleRound() {
 			if (!patch.active || config.mode !== "compact") return;
@@ -1764,24 +1774,31 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		},
 		settleFinishedRound() {
 			if (!patch.active || config.mode !== "compact") return;
+			let changed = pendingFoldRounds.size > 0;
+			// agent_end 是终态：已进入静默期的回合立即归位，避免旧槽位残留。
+			flushSettle();
 			const round = activeRound;
-			if (!round) return;
-			// 走静默期：摘要行当场翻成 Ran for，槽位卡多留一拍再收拢。
-			endRound(round, true);
-			renderRound(round);
-			// Watchdog：agent_settled 是权威收口事件，但若 finalize 被挂起的 live
-			// work 拒掉（endRequest 滞留）、或中途丢帧，回合会一直显示 Running。
-			// 延迟重试一次 endRound（幂等，live work 仍在时 finalize 照样拒绝）。
-			// 对齐 Codex「权威终态 settle + watchdog 兜底」模式。
-			const generation = ++settleGeneration;
-			const stuck = round;
-			setTimeout(() => {
-				if (!patch.active || generation !== settleGeneration) return;
-				if (stuck.active === true || stuck.endRequest !== undefined) {
-					endRound(stuck, true);
-					renderRound(stuck);
+			if (round) {
+				// 活已完成则立即定稿；仍有 live work 时 finalizeRound 会保留 Running。
+				const finalized = finalizeRound(round);
+				renderRound(round);
+				changed = true;
+				if (!finalized) {
+					// 丢失结束事件时兜底重试；真实结束仍由 live-work 检查把关。
+					const generation = ++settleGeneration;
+					const stuck = round;
+					setTimeout(() => {
+						if (!patch.active || generation !== settleGeneration) return;
+						if (stuck.active || stuck.endRequest !== undefined) {
+							finalizeRound(stuck);
+							renderRound(stuck);
+							requestRender();
+							if (stuck.active || stuck.endRequest !== undefined) return;
+						}
+					}, SETTLE_WATCHDOG_MS).unref?.();
 				}
-			}, SETTLE_WATCHDOG_MS).unref?.();
+			}
+			if (changed) requestRender();
 		},
 		shutdown() {
 			patch.dispose();

@@ -321,3 +321,23 @@
   `transformMarkdown`/`MARKDOWN_ENHANCE_MESSAGE_TYPES` 已等价存在）。
 - **结果**：`npm run typecheck`、`npm test` 全绿（1027 例，含上游 49 个
   table-copy/edge-case 新测试）。
+
+## 15. 合并记录（`upstream/main cbe1470` v1.0.22–v1.0.24）
+
+- **基线**：`9a0ecdd`（v1.0.21）→ `cbe1470`（v1.0.24），20 个上游提交；
+  合并前本地有 174 个 fork 独有提交。三方预演有 16 个内容冲突。
+- **收进**：隐藏工具从 `/context` 工具定义与系统提示预览中剔除；Git 统计加
+  `--no-optional-locks` 并改用 `diff-index`；表格复制的 press/reflow、选区、失焦
+  hover 边界；compact 收尾的真实 TUI 重绘和 `agent_end` 立即定稿；输入框前缀的
+  鼠标 hit-testing 修复。相应上游测试一并保留。
+- **适配 fork**：保留本地 `/ccstyle` progressive-disclosure 配置、statusline 和
+  footer 币种功能、包名与 1.8.0 版本线、README/渲染样例及 compact 拆分架构；
+  prompt editor 保留 editor-factory 链，仅以临时调整 padding 的方式吸收鼠标修复。
+- **类型垫片**：表格复制 `noteSource` 继续接受本地 `MarkdownMessageType`，与
+  combined markdown transformer 的 custom/summary 消息来源兼容。
+- **回归测试**：补隐藏工具过滤、Git index 不被刷新、prompt 前缀点击定位；上游
+  新增 `tests/table-copy-review.test.ts` 与 compact 收尾测试完整保留。
+- **版本与文档**：本次只同步上游代码，不改 fork 的 package version；上游版本记录
+  收在本节，fork 对外变更仍由后续 fork release 的 CHANGELOG 记录。
+- **结果**：`npm run ci` 通过（1060 过 / 1 跳过）；`npm run test:golden` 通过
+  （37/37）。compact 完结态 golden 更新为 `agent_end` 后立即收拢的布局。

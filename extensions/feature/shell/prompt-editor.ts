@@ -9,8 +9,9 @@
  * 前缀开 = editorPaddingX + 2，关 = editorPaddingX。
  */
 import { CustomEditor, type ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { TuiMouseEvent, TuiMouseEventResult } from "@earendil-works/pi-tui";
 import { config } from "../../config/config.ts";
-import { prefixEditorPromptLine } from "../../renderer/user-message.ts";
+import { stripAnsi } from "../../utils/ansi-text.ts";
 import { setInjectedKeybindings } from "../../utils/keybindings.ts";
 
 /** `❯ ` 固定 2 列：glyph + 尾随空格。 */
@@ -32,6 +33,8 @@ type EditorFactory = Parameters<ExtensionContext["ui"]["setEditorComponent"]>[0]
 type DecoratedEditor = {
 	render: (width: number) => string[];
 	getPaddingX?: () => number;
+	paddingX?: number;
+	handleMouse?: (event: TuiMouseEvent) => TuiMouseEventResult | undefined;
 };
 
 /** 给单个 editor 实例的渲染加前缀，不改变编辑器本身的输入/粘贴能力。 */
@@ -46,15 +49,44 @@ function decorateEditor<T>(editor: T): T {
 	const target = editor as unknown as DecoratedEditor;
 	if ((editor as Record<symbol, unknown>)[DECORATED]) return editor;
 	const originalRender = target.render.bind(target);
+	const originalHandleMouse = target.handleMouse?.bind(target);
+	if (originalHandleMouse) {
+		target.handleMouse = (event) => {
+			if (!config.enableEditorPrefix || typeof target.paddingX !== "number") {
+				return originalHandleMouse(event);
+			}
+			// The prefix is visual, but CustomEditor hit-testing must account for its two columns.
+			const savedPadding = target.paddingX;
+			target.paddingX = savedPadding + PROMPT_COLS;
+			try {
+				return originalHandleMouse(event);
+			} finally {
+				target.paddingX = savedPadding;
+			}
+		};
+	}
 	target.render = (width: number): string[] => {
-		const lines = originalRender(width);
-		if (!Array.isArray(lines) || lines.length < 3 || width < 2) return lines;
+		const paddingX = target.getPaddingX?.() ?? target.paddingX ?? 0;
+		userPaddingX = paddingX;
+		const savedPadding = target.paddingX;
+		if (config.enableEditorPrefix && typeof savedPadding === "number") {
+			target.paddingX = savedPadding + PROMPT_COLS;
+		}
+		let lines: string[];
 		try {
-			const paddingX = target.getPaddingX?.() ?? 0;
-			userPaddingX = paddingX;
-			lines[1] = prefixEditorPromptLine(lines[1] ?? "", paddingX, width);
-		} catch {
-			// 装饰失败保留原生行
+			lines = originalRender(width);
+		} finally {
+			if (typeof savedPadding === "number") target.paddingX = savedPadding;
+		}
+		if (!config.enableEditorPrefix || !Array.isArray(lines) || lines.length < 3) return lines;
+		const firstContentLine = lines[1] ?? "";
+		if (firstContentLine.startsWith("  ")) {
+			const visible = stripAnsi(firstContentLine).trimStart();
+			if (!visible.startsWith("!") && !visible.startsWith("❯")) {
+				// Render with the extra padding, then replace only those two columns;
+				// the user's original padding remains after the prompt glyph.
+				lines[1] = `❯ ${firstContentLine.slice(PROMPT_COLS)}`;
+			}
 		}
 		return lines;
 	};

@@ -518,8 +518,6 @@ export default function (pi: ExtensionAPI): void {
 			// 1. Mermaid 方言渲染
 			return renderDiagrams(markdown, context);
 		},
-		// @ts-expect-error pi ≥1.5.x 支持第二参 options（messageTypes）；类型声明未跟进，
-		// 旧版实现只取第一参，多余的 options 被忽略，行为不变。
 		{ messageTypes: ["user", "assistant", "assistant-thinking", "custom", "summary"] },
 	);
 }

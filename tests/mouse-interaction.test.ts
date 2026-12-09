@@ -11,6 +11,7 @@ import claudeCodeStyleExtension, {
 	installToolMouseInteraction,
 } from "../extensions/renderer/index.ts";
 import { sharedToolHoverState } from "../extensions/renderer/mouse/hover.ts";
+import { teardownToolMouseInteraction } from "../extensions/renderer/mouse/interaction.ts";
 import {
 	collapsedHintHitbox,
 	HINT_HITBOX_PAD_COLS,
@@ -20,6 +21,7 @@ import {
 import {
 	getScrollButtonVisible,
 	getScrollButtonWidget,
+	getToolMouseTui,
 } from "../extensions/renderer/mouse/scroll.ts";
 import {
 	DEFAULT_TOOL_DISPLAY_CONFIG,
@@ -1491,5 +1493,43 @@ test("fullscreen install keeps the official chain for the viewport input it cann
 			"official",
 			"teardown 还原官方的 handleViewportInput",
 		);
+	}
+});
+
+test("frozen headless tui survives repeated install and teardown across sessions", () => {
+	const makeFrozenTui = () =>
+		Object.freeze({
+			terminal: Object.freeze({ columns: 92, rows: 40, kittyProtocolActive: false }),
+			requestRender() {},
+		});
+	const theme = { fg: (_color: string, text: string) => text };
+	const makeCtx = (tui: unknown) => ({
+		mode: "tui",
+		hasUI: true,
+		ui: {
+			setWidget(_key: string, factory: any) {
+				if (typeof factory === "function") factory(tui, theme);
+			},
+			onTerminalInput() {
+				return () => undefined;
+			},
+		},
+	});
+	const ownerA = {};
+	const ownerB = {};
+	const tuiA = makeFrozenTui();
+	const tuiB = makeFrozenTui();
+	try {
+		assert.doesNotThrow(() => installToolMouseInteraction(makeCtx(tuiA), ownerA));
+		assert.equal(getToolMouseTui(), tuiA);
+
+		// 模拟同进程内加载第二个会话：teardown 上一个冻结 tui 后安装新的。
+		assert.doesNotThrow(() => installToolMouseInteraction(makeCtx(tuiB), ownerB));
+		assert.equal(getToolMouseTui(), tuiB);
+
+		assert.doesNotThrow(() => teardownToolMouseInteraction(ownerB));
+		assert.equal(getToolMouseTui(), null, "teardown 必须清空缓存的 tui 引用");
+	} finally {
+		teardownToolMouseInteraction();
 	}
 });

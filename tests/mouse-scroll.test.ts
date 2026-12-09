@@ -292,3 +292,12 @@ test("scroll button: dock label stays compact regardless of the bottom binding",
 	assert.equal(keyDisplayText("tui.altScreen.bottom"), "");
 	assert.deepEqual(dockRow(), ["Jump to latest ↓"]);
 });
+
+// 未打过补丁的冻结 headless tui（如 pi-web 0.21+）上调用 restoreOfficialScrollToEnd 不得抛错。
+test("scroll button: restoreOfficialScrollToEnd is a no-op on frozen unpatched tui", () => {
+	const frozenTui = Object.freeze({
+		terminal: Object.freeze({ columns: 92, rows: 40, kittyProtocolActive: false }),
+		requestRender() {},
+	});
+	assert.doesNotThrow(() => restoreOfficialScrollToEnd(frozenTui));
+});

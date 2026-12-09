@@ -341,3 +341,22 @@
   收在本节，fork 对外变更仍由后续 fork release 的 CHANGELOG 记录。
 - **结果**：`npm run ci` 通过（1060 过 / 1 跳过）；`npm run test:golden` 通过
   （37/37）。compact 完结态 golden 更新为 `agent_end` 后立即收拢的布局。
+
+## 16. 合并记录（`upstream/main 8f29d2f` v1.0.25）
+
+- **基线**：`b1d3a13`（v1.0.24 合并后）→ `8f29d2f`（v1.0.25），4 个上游提交
+  （`c3c5be1` 冻结 TUI 修复 + 两个版本/文档提交 + PR #113 merge）。
+- **收进**：`restoreOfficialScrollToEnd` 在未打过补丁的冻结 headless TUI
+  （如 pi-web 0.21+）上改为安全 no-op，不再因写只读对象抛错；`teardownToolMouseInteraction`
+  的还原链包进 `try/finally`，任一还原步骤失败也会清空缓存的 TUI 引用与 patch
+  所有权，同进程重复 install/teardown 不再泄漏。相应上游测试保留：
+  `tests/mouse-interaction.test.ts` 的冻结 TUI 跨会话用例、
+  `tests/mouse-scroll.test.ts` 的 no-op 用例。
+- **适配 fork**：两处源码自动合并，无需改写（fork 的 `scroll.ts` 仅注释与上游一致）；
+  `tests/mouse-interaction.test.ts` 只取上游新增的 `teardownToolMouseInteraction`
+  导入，不搬上游已不再使用的 `scheduleSessionRender` / `TOOL_MOUSE_DISABLE`。
+- **冲突取舍**：`package.json` / `package-lock.json` / `CHANGELOG.md` 取 ours
+  （fork 包名、1.8.0 版本线、fork 变更记录结构）；上游 1.0.25 说明收在本节。
+- **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
+- **结果**：`npm run ci` 通过（1062 过 / 1 跳过）；`npm run test:golden` 通过
+  （37/37）。

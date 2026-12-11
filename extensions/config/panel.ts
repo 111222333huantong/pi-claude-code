@@ -72,7 +72,6 @@ import {
 	pickPositiveNumber,
 	pickToolLabelClip,
 	SCROLL_BUTTON_MODES,
-	SCROLL_STEP_LINES_VALUES,
 	type ScrollButtonMode,
 	STARTUP_SLOGAN_COLORS,
 	STREAM_THROTTLE_MS_VALUES,
@@ -786,15 +785,6 @@ export async function showCcstylePanel(
 			currentValue: config.startupSloganColor,
 			values: [...STARTUP_SLOGAN_COLORS],
 		};
-		const scrollStepSetting = {
-			id: "scrollStepLines",
-			label: "Scroll step",
-			description: "Mouse wheel scroll lines in fullscreen mode.",
-			currentValue: String(config.scrollStepLines),
-			values: [...SCROLL_STEP_LINES_VALUES],
-			submenu: (_current: string, closeSubmenu: (selected?: string) => void) =>
-				buildNumberInputSubmenu(theme, scrollStepSetting, closeSubmenu),
-		};
 		const stickyUserMessageSetting = {
 			id: "stickyUserMessage",
 			label: "Sticky user message",
@@ -1445,12 +1435,6 @@ export async function showCcstylePanel(
 					}
 					break;
 				}
-				case "scrollStepLines":
-					updateConfig({
-						scrollStepLines: pickPositiveInt(value, DEFAULT_CONFIG.scrollStepLines, 1, 50),
-					});
-					scrollStepSetting.currentValue = String(config.scrollStepLines);
-					break;
 				case "completionBellAfterSec":
 					updateConfig({
 						completionBellAfterSec: pickPositiveInt(
@@ -1488,7 +1472,7 @@ export async function showCcstylePanel(
 		};
 
 		// Progressive disclosure（NN/g + Android settings guidelines）：
-		// Essentials 放"装完必须看一眼"的 11 项；Advanced 保留全部高级/遗留开关，
+		// Essentials 放"装完必须看一眼"的 10 项；Advanced 保留全部高级/遗留开关，
 		// 点开后再进原分组。DEPRECATED_CONFIG_KEYS 里的键不在任何 section 出现——
 		// 旧配置仍读值生效，但新用户看不到这些可调项。
 		const sections: CcstyleSection[] = [
@@ -1498,7 +1482,6 @@ export async function showCcstylePanel(
 				items: [
 					modeSetting,
 					stickyUserMessageSetting,
-					scrollStepSetting,
 					livePreviewToggle.setting,
 					startupHeaderSetting,
 					diffViewSetting,

@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { FooterGitStatsMode } from "../../config/config.ts";
+import { gitProbeOptions } from "../../utils/git-exec.ts";
 
 export type GitStats = { add: number; del: number; status?: string };
 
@@ -62,12 +63,11 @@ export async function readGitStats(
 	signal?: AbortSignal,
 ): Promise<GitStats | undefined> {
 	const git = async (args: string[]) => {
-		const { stdout } = await execFileAsync("git", ["--no-optional-locks", ...args], {
-			cwd,
-			timeout: 2000,
-			maxBuffer: 16 * 1024 * 1024,
-			signal,
-		});
+		const { stdout } = await execFileAsync(
+			"git",
+			["--no-optional-locks", ...args],
+			gitProbeOptions(cwd, 2000, signal),
+		);
 		return stdout.trim();
 	};
 	try {

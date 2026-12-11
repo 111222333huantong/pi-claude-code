@@ -361,6 +361,18 @@ type StickyPatch = {
 let markerPatch: StickyPatch | null = null;
 let framePatch: StickyPatch | null = null;
 
+/**
+ * 在副本上加零宽标记：pi 1.6+ 的 render 返回只读数组，不能原地改。
+ * 标记接在行尾，行首的 OSC133 前缀保持在下游的可剥离位置。
+ */
+export function withStickyMarkers(lines: readonly string[]): string[] {
+	if (lines.length === 0) return [];
+	const next = [...lines];
+	next[0] += MESSAGE_START;
+	next[next.length - 1] += MESSAGE_END;
+	return next;
+}
+
 /** UserMessageComponent.render 注入零宽标记（仅 fullscreen）。 */
 export function installStickyPromptMarkerPatch(): void {
 	const prototype = (UserMessageComponent as any)?.prototype;
@@ -375,11 +387,8 @@ export function installStickyPromptMarkerPatch(): void {
 		installed(this: any, width: number) {
 			const lines = original.call(this, width);
 			if (!patch.active || !isToolTuiFullscreen()) return lines;
-			if (!Array.isArray(lines) || lines.length === 0) return lines;
-			// 接在行尾：行首的 OSC133 前缀保持在下游的可剥离位置。
-			lines[0] += MESSAGE_START;
-			lines[lines.length - 1] += MESSAGE_END;
-			return lines;
+			if (!Array.isArray(lines)) return lines;
+			return withStickyMarkers(lines);
 		},
 	};
 	prototype.render = patch.installed;

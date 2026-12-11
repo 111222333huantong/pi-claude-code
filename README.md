@@ -69,7 +69,7 @@ npm install pi-claude-code
 | Claude Code UI        | 工具摘要、折叠展开、rich edit/write diff，以及`on` / `compact` / `off` 三种模式 | `/ccstyle`                                      |
 | 诊断                  | 版本、补丁链顺序、compat 漂移、footer 归属与配置路径                             | `/ccstyle diag`                                 |
 | Fullscreen mode       | 工具卡/group 单击展开与收起、预览、hover 高亮、回到底部按钮                 | `--tui-mode fullscreen`（pi 1.5 起默认） |
-| 配置面板              | `Essentials`（11 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
+| 配置面板              | `Essentials`（10 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
 | 上下文检查            | 查看上下文占用，并预览 System prompt、Memory、Skills、Tools definition 和消息内容 | `/context`                                      |
 | 会话记录浏览          | 全屏浏览完整会话记录，工具输出全展开；对话区有可展开的 `!` 输出时把键让给 pi | `Ctrl+O`                                        |
 | Session/Subagent 引用 | 搜索并注入历史 Session 或现有 SubAgent 的有效上下文                             | `@`                                             |
@@ -85,14 +85,13 @@ npm install pi-claude-code
 
 ## 配置
 
-`/ccstyle` 装完即用最顺手——**以下 11 项是 Essentials**（面板第一页），其余 60+ 高级/遗留键收在 `Advanced` 分组（点开面板按 Tab 切换）：
+`/ccstyle` 装完即用最顺手——**以下 10 项是 Essentials**（面板第一页），其余 60+ 高级/遗留键收在 `Advanced` 分组（点开面板按 Tab 切换）：
 
 ```jsonc
 {
   // Essentials（/ccstyle 第一页）
   "mode": "on",                      // on / compact / off——整体观感主开关
   "stickyUserMessage": true,         // 用户消息滚出视口后钉住直到下一条指令
-  "scrollStepLines": 3,              // 滚轮一次滚几行
   "liveToolPreview": true,           // bash/grep 执行中实时预览输出
   "showStartupHeader": true,         // 启动头 logo/tips 开关
   "diffViewMode": "auto",            // diff 布局：auto / split / unified
@@ -173,7 +172,7 @@ npm install pi-claude-code
 ```
 
 > **设计原则**：每个配置都意味着一次"让用户替设计者做决定"。本扩展的目标是
-> **开箱即用的 Claude Code 体验**——11 项 Essentials 覆盖 95% 场景，Advanced
+> **开箱即用的 Claude Code 体验**——10 项 Essentials 覆盖 95% 场景，Advanced
 > 留给真正需要调优的用户，45 个已 deprecated 的键仍读值但不再展示。
 
 > `thinkingLiveSummary: true` 是新的文档模式：折叠只显示状态 + 最新一句正文，展开直接给全文，

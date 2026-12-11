@@ -8,6 +8,7 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { gitProbeOptions } from "../../utils/git-exec.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -108,7 +109,7 @@ export function parseWorktree(gitDir: string): string | null {
 
 async function runGit(cwd: string, args: string[]): Promise<string | null> {
 	try {
-		const { stdout } = await execFileAsync("git", args, { cwd, timeout: 3000 });
+		const { stdout } = await execFileAsync("git", args, gitProbeOptions(cwd, 3000));
 		return stdout;
 	} catch {
 		return null;

@@ -15,7 +15,7 @@
 - 图片粘贴：删除 535 行 `pi-paster` 扩展栈，改为约 190 行自研 Linux
   paster（OpenCode 式 `[Image N]` 占位符 + 提交时挂 image 附件）；
   Windows/macOS 使用 pi 原生 Ctrl+V（插入路径）。保留 `enableImagePaster` 开关。
-- 净减约 2.0k 生产 LOC、3.0k 测试 LOC；测试 982 项全绿，golden 37 项不变。
+- 净减约 2.0k 生产 LOC、3.0k 测试 LOC；测试 988 项全绿，golden 37 项不变。
 
 ### 性能
 
@@ -24,6 +24,20 @@
   （逐字符解析 ANSI）。长会话实测打字帧 CPU 6.1x 下降（1811ms → 298ms /
   400 键），`truncateToWidth` 自身 1245ms → 91ms。新增
   `tests/tool-result-render-cache.test.ts`。
+
+### 修复
+
+- git 探针加固（footer/statusline）：2–3s 超时后 `SIGKILL`，并设
+  `GIT_OPTIONAL_LOCKS=0` / `GIT_TERMINAL_PROMPT=0`，避免超时残留 git 进程
+  或抢索引锁（上游 #115 同类问题）。新增 `extensions/utils/git-exec.ts`
+  与 `tests/git-exec.test.ts`。
+- footer `sub` 标记改为按 OAuth 登录判定：OpenAI/xAI 走 API key 计费时
+  不再误标（上游 #114）；Claude Pro/Max 等 OAuth 订阅能正确显示。
+- 粘性用户消息的零宽标记改为复制数组后追加，遵循 pi 1.6+ render 只读
+  契约，不再原地修改缓存中的行数组。新增
+  `tests/sticky-prompt-markers.test.ts`。
+- 删除无消费者的 `scrollStepLines` 配置键：面板/诊断/README 同步移除，
+  Essentials 11 → 10；滚轮步进交给 pi 原生 `fullscreenWheelScrollLines`。
 
 ## [1.8.0] — 2026-11-18
 

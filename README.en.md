@@ -143,7 +143,6 @@ Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-exam
   "startupSlogan": "",                     // header slogan (empty hides it)
   "startupSloganColor": "accent",          // slogan color slot: accent / success / warning / error / text / muted
   "quietStartup": true,                    // hide Pi's native startup listing (takes effect next session)
-  "scrollStepLines": 3,                    // fullscreen wheel scroll step
   "completionBellAfterSec": 0,             // ring the bell when a turn takes over N seconds, 0 disables
   "liveToolPreview": true,                 // live bash tail preview while running
   "liveToolPreviewLines": 5,               // bash tail preview rows

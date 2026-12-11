@@ -587,9 +587,16 @@ const createCustomFooterFactory =
 			// cwd 默认只显示最底层路径（根目录时回退完整路径）
 			const cwdLabel = ctx.cwd.split(/[\\/]/).filter(Boolean).pop() || ctx.cwd;
 
-			const usingSubscription =
-				!!model &&
-				["kimi-coding", "xai", "github-copilot", "openai"].includes(model.provider || "");
+			// 只有真实 OAuth 登录（Claude Pro/Max、ChatGPT、Copilot 等订阅制）才标 sub；
+			// 同为 OpenAI/xAI 但走 API key 计费时不再误标（上游 #114）。
+			const usingSubscription = (() => {
+				if (!model) return false;
+				try {
+					return ctx.modelRegistry?.isUsingOAuth(model) === true;
+				} catch {
+					return false;
+				}
+			})();
 			const modelLabel = model
 				? model.id.includes("/")
 					? model.id

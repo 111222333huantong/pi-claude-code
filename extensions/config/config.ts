@@ -115,7 +115,6 @@ export type Config = {
 	startupSlogan: string;
 	startupSloganColor: ThemeColor;
 	quietStartup: boolean;
-	scrollStepLines: number;
 	/** 回合耗时超过 N 秒完成时响铃（BEL）；0 关闭。 */
 	completionBellAfterSec: number;
 	/** bash 执行中/落定尾预览开关。 */
@@ -213,8 +212,6 @@ export const THINKING_ANIMATION_INTERVAL_VALUES = ["40", "60", "90", "120", "180
 export const THINKING_SUMMARY_LIMIT_VALUES = ["0", "1", "2", "3", "5"];
 /** 文档模式展开态尾部窗口预设；0 = 始终显示全文。 */
 export const THINKING_DOCUMENT_MAX_LINES_VALUES = ["0", "200", "500", "1000", "2000", "4000"];
-/** fullscreen 滚轮步进行数预设。 */
-export const SCROLL_STEP_LINES_VALUES = ["1", "2", "3", "5", "10"];
 /** 完成响铃阈值（秒）预设；0 关闭。 */
 export const COMPLETION_BELL_AFTER_SEC_VALUES = ["0", "10", "30", "60", "120"];
 /** bash live 尾预览行数预设。 */
@@ -323,7 +320,6 @@ export const DEFAULT_CONFIG: Config = {
 	startupSlogan: "",
 	startupSloganColor: "accent",
 	quietStartup: true,
-	scrollStepLines: 3,
 	completionBellAfterSec: 0,
 	liveToolPreview: true,
 	liveToolPreviewLines: 5,
@@ -534,7 +530,6 @@ export function normalizeConfig(input: unknown): Config {
 			DEFAULT_CONFIG.startupSloganColor,
 		),
 		quietStartup: source.quietStartup !== false,
-		scrollStepLines: pickPositiveInt(source.scrollStepLines, DEFAULT_CONFIG.scrollStepLines, 1, 50),
 		completionBellAfterSec: pickPositiveInt(
 			source.completionBellAfterSec,
 			DEFAULT_CONFIG.completionBellAfterSec,
@@ -680,7 +675,6 @@ export function formatConfigStatus(source: Config = config): string {
 		// Essentials
 		`mode=${source.mode}`,
 		`stickyUserMessage=${source.stickyUserMessage ? "on" : "off"}`,
-		`scrollStep=${source.scrollStepLines}`,
 		`livePreview=${source.liveToolPreview ? `${source.liveToolPreviewLines} lines` : "off"}`,
 		`startupHeader=${source.showStartupHeader ? "on" : "off"}`,
 		`diffView=${source.diffViewMode}`,

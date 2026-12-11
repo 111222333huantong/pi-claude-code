@@ -1,44 +1,49 @@
 /**
- * Linux 剪贴板读图（Wayland / X11）。
+ * Linux 剪贴板读图 / 读字（Wayland / X11）。
  *
- * pi-paster 的 readClipboardImage 只覆盖 darwin / win32 / WSL，原生 Linux
- * 一律 unsupported-platform。本模块在扩展侧补 wl-paste / xclip 一路，
- * 返回与 pi-paster 相同的 LoadedImage 形状，由 image-paster 注入编辑器。
+ * pi 原生 Ctrl+V 会把图片写成临时文件并插入路径；扩展要在输入框里保留
+ * OpenCode 式 `[Image N]` 占位符 + 直接附件，需要自己读剪贴板字节。
+ * 这里只做最小实现：列 MIME → 按优先级读字节 → base64，不引入 pi-paster。
  *
- * 策略与 pi 内置 readClipboardImage 一致：先问剪贴板 owner 提供哪些
- * MIME 类型，挑第一个 image/* 再按该类型读字节——避免向 owner 请求它
- * 并未提供的类型（GNOME 截图只给 png，浏览器复制可能只给 jpeg）。
+ * 策略与 OpenCode 一致：先问 owner 提供哪些 MIME，再按
+ * PNG → JPEG → WebP → GIF 的优先级挑一个，避免请求它未提供的类型
+ * （GNOME 截图只给 png，浏览器复制可能只给 jpeg）。
  */
 import { spawnSync } from "node:child_process";
-import {
-	detectImageMimeType,
-	dimensionsForImage,
-	type LoadedImage,
-	type SupportedImageMimeType,
-} from "pi-paster";
+
+export type ClipboardImage = { data: string; mimeType: string };
 
 export type LinuxClipboardImageResult =
-	| { ok: true; image: LoadedImage }
+	| { ok: true; image: ClipboardImage }
 	| { ok: false; reason: "empty" | "too-large" | "unsupported" | "read-error" };
 
-type ClipboardReader = {
+/** 与 pi 支持的图片类型一致，按优先级排列。 */
+const SUPPORTED_MIME_TYPES = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+
+type Runner = (command: string, args: string[]) => Buffer | undefined;
+
+type Reader = {
 	command: string;
 	listArgs: string[];
 	readArgs: (mime: string) => string[];
 };
 
-const SUPPORTED = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
-
-function extensionFor(mimeType: SupportedImageMimeType): string {
-	return mimeType === "image/jpeg" ? "jpg" : (mimeType.split("/")[1] ?? "png");
+function defaultRun(command: string, args: string[]): Buffer | undefined {
+	try {
+		const result = spawnSync(command, args, {
+			timeout: 2000,
+			maxBuffer: 20 * 1024 * 1024,
+		});
+		if (result.error || result.status !== 0) return undefined;
+		if (Buffer.isBuffer(result.stdout)) return result.stdout;
+		return result.stdout == null ? undefined : Buffer.from(result.stdout);
+	} catch {
+		return undefined;
+	}
 }
 
-/** 读一次剪贴板；env 可注入便于测试。 */
-export function readLinuxClipboardImage(
-	maxBytes: number,
-	env: NodeJS.ProcessEnv = process.env,
-): LinuxClipboardImageResult {
-	const readers: ClipboardReader[] = [];
+function readersFor(env: NodeJS.ProcessEnv): Reader[] {
+	const readers: Reader[] = [];
 	if (env.WAYLAND_DISPLAY) {
 		readers.push({
 			command: "wl-paste",
@@ -53,71 +58,48 @@ export function readLinuxClipboardImage(
 			readArgs: (mime) => ["-selection", "clipboard", "-t", mime, "-o"],
 		});
 	}
-
-	for (const reader of readers) {
-		const list = spawnSync(reader.command, reader.listArgs, {
-			timeout: 2000,
-			encoding: "utf8",
-			maxBuffer: 1024 * 1024,
-		});
-		if (list.status !== 0) continue;
-		const offered = (list.stdout || "")
-			.split(/\r?\n/)
-			.map((t) => t.trim().toLowerCase())
-			.filter(Boolean);
-		// 优先受支持的具体类型；否则接受任意 image/* 交给 detectImageMimeType 判。
-		const mime =
-			offered.find((t) => SUPPORTED.has(t)) ?? offered.find((t) => t.startsWith("image/"));
-		if (!mime) continue;
-
-		// 不带 encoding：stdout 必须保持 Buffer，二进制不能被 UTF-8 解码。
-		const out = spawnSync(reader.command, reader.readArgs(mime), {
-			timeout: 5000,
-			maxBuffer: maxBytes + 1024,
-		});
-		if (out.status !== 0) continue;
-		const bytes = Buffer.isBuffer(out.stdout) ? out.stdout : Buffer.from(out.stdout ?? "");
-		if (bytes.length === 0) continue;
-		if (bytes.length > maxBytes) return { ok: false, reason: "too-large" };
-		const mimeType = detectImageMimeType(bytes);
-		if (!mimeType) return { ok: false, reason: "unsupported" };
-		const data = bytes.toString("base64");
-		return {
-			ok: true,
-			image: {
-				originalPath: `clipboard.${extensionFor(mimeType)}`,
-				mimeType,
-				data,
-				dimensions: dimensionsForImage(data, mimeType),
-			},
-		};
-	}
-	return { ok: false, reason: "empty" };
+	return readers;
 }
 
-/**
- * Linux 剪贴板纯文本（Wayland wl-paste / X11 xclip / xsel）。
- * 与 pi 内置 readClipboardText 的命令选择一致；无文本或工具缺失返回 undefined。
- * wl-paste 的 --no-newline 去掉尾部换行；xclip/xsel 原样输出。
- */
-export function readLinuxClipboardText(env: NodeJS.ProcessEnv = process.env): string | undefined {
-	const readers: Array<{ command: string; args: string[] }> = [];
-	if (env.WAYLAND_DISPLAY) {
-		readers.push({ command: "wl-paste", args: ["--no-newline", "--type", "text"] });
+/** 读一次剪贴板图片；env / runner 可注入便于测试。 */
+export function readLinuxClipboardImage(
+	maxBytes: number,
+	env: NodeJS.ProcessEnv = process.env,
+	run: Runner = defaultRun,
+): LinuxClipboardImageResult {
+	let sawReader = false;
+	for (const reader of readersFor(env)) {
+		const listed = run(reader.command, reader.listArgs);
+		if (listed === undefined) continue;
+		sawReader = true;
+		const types = listed
+			.toString("utf8")
+			.split(/\r?\n/)
+			.map((value) => value.trim().toLowerCase())
+			.filter(Boolean);
+		const mimeType = SUPPORTED_MIME_TYPES.find((mime) => types.includes(mime));
+		if (!mimeType) continue;
+		const bytes = run(reader.command, reader.readArgs(mimeType));
+		if (bytes === undefined) return { ok: false, reason: "read-error" };
+		if (bytes.length === 0) return { ok: false, reason: "empty" };
+		if (bytes.length > maxBytes) return { ok: false, reason: "too-large" };
+		return { ok: true, image: { data: bytes.toString("base64"), mimeType } };
 	}
-	if (env.DISPLAY) {
-		readers.push(
-			{ command: "xclip", args: ["-selection", "clipboard", "-out"] },
-			{ command: "xsel", args: ["--clipboard", "--output"] },
-		);
-	}
-	for (const reader of readers) {
-		const out = spawnSync(reader.command, reader.args, {
-			timeout: 5000,
-			encoding: "utf8",
-			maxBuffer: 16 * 1024 * 1024,
-		});
-		if (out.status === 0) return out.stdout || undefined;
+	return { ok: false, reason: sawReader ? "unsupported" : "empty" };
+}
+
+/** 读剪贴板纯文本；无文字 / 后端不可用返回 undefined。 */
+export function readLinuxClipboardText(
+	env: NodeJS.ProcessEnv = process.env,
+	run: Runner = defaultRun,
+): string | undefined {
+	for (const reader of readersFor(env)) {
+		const args =
+			reader.command === "wl-paste" ? ["--no-newline"] : ["-selection", "clipboard", "-o"];
+		const bytes = run(reader.command, args);
+		if (bytes === undefined) continue;
+		const text = bytes.toString("utf8");
+		if (text !== "") return text;
 	}
 	return undefined;
 }

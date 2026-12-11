@@ -7,7 +7,6 @@ import compactionProgress from "./feature/compaction-progress.ts";
 import context from "./feature/context.ts";
 import registerDoubleEscClear from "./feature/double-esc-clear.ts";
 import registerEscSteer from "./feature/esc-steer.ts";
-import imagePaster from "./feature/image-paster.ts";
 import { registerAgentTitles } from "./feature/reference/agent-titles.ts";
 import sessionReference from "./feature/reference/index.ts";
 // feature
@@ -26,28 +25,6 @@ import registerStatusline from "./feature/statusline/index.ts";
 
 // renderer
 import claudeCodeStyle, { getCompactThinkingConfig } from "./renderer/index.ts";
-import { MARKDOWN_ENHANCE_MESSAGE_TYPES, transformMarkdown } from "./renderer/markdown-enhance.ts";
-import tableCopy from "./renderer/table-copy.ts";
-
-/** One registration per extension: table provenance must not replace enhancement. */
-export function configureMarkdownRendering(
-	pi: ExtensionAPI,
-	{
-		enableMarkdownEnhance,
-		enableTableCopy,
-	}: { enableMarkdownEnhance: boolean; enableTableCopy: boolean },
-): void {
-	const copy = enableTableCopy ? tableCopy(pi) : undefined;
-	if (!enableMarkdownEnhance && !copy) return;
-	pi.registerMarkdownTransformer(
-		(markdown, context) => {
-			copy?.noteSource(context);
-			return enableMarkdownEnhance ? transformMarkdown(markdown, context) : markdown;
-		},
-		// @ts-expect-error pi ≥1.5.x 支持第二参 messageTypes；类型声明未跟进。
-		{ messageTypes: enableMarkdownEnhance ? MARKDOWN_ENHANCE_MESSAGE_TYPES : ["assistant"] },
-	);
-}
 
 export default function (pi: ExtensionAPI): void {
 	// shell chrome
@@ -57,10 +34,7 @@ export default function (pi: ExtensionAPI): void {
 	piStartupHeader(pi);
 	// /loaded 常驻（与 header 开关无关，resume 进来的旧会话也要能查）。
 	registerLoadedCommand(pi);
-	// 图片粘贴先于 working-row 注册：paster 在 session_start 整体替换 editor
-	// 工厂，working-row 是链式包裹，后注册才能包在外层（见 working-row.ts）。
-	imagePaster(pi);
-	// Windows Ctrl+V 双通道：无 editor 工厂操作，注册顺序无关。
+	// 图片粘贴：Linux 上接管 Ctrl+V，插入 `[Image N]` 占位并在提交时挂附件。
 	clipboardPaste(pi);
 	registerStatusline(pi);
 	if (config.enableWorkingMessage) {
@@ -84,8 +58,6 @@ export default function (pi: ExtensionAPI): void {
 	});
 
 	// render stack：thinking controller 直接交给 style 作 query
-	// 两个功能独立开关，但共享同一个 transformer 注册槽位。
-	configureMarkdownRendering(pi, config);
 	claudeCodeStyle(pi, undefined, installCompactThinking(pi, getCompactThinkingConfig()));
 
 	// features

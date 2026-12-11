@@ -114,8 +114,6 @@
 
 | 包 | 版本 | License | 用途 |
 |---|---|---|---|
-| `pi-paster` | `^0.2.3` | MIT（`beowulf11/pi-paster`，registry 实测） | 图片粘贴底层；`feature/image-paster.ts` 只是填配置的薄 wrapper |
-| `grok-mermaid` | `^0.2.2` | Apache-2.0（`xl0/grok-mermaid`） | markdown mermaid 方言渲染 |
 | `diff`（JsDiff） | `^9.0.0` | BSD-3-Clause（`node_modules` 实测） | 2026-09 引入，write overwrite Myers；用法抄 `cc-tools` 30 行 `parseDiff`，非复制 |
 | `@shikijs/cli` | `^4.0.2` | MIT（`node_modules` 实测 4.4.1） | diff 代码高亮 |
 

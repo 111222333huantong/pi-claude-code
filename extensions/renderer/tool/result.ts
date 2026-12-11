@@ -15,15 +15,65 @@ export function toolViewportWidth(width: number): number {
 	);
 }
 
-/** 与默认工具结果相同的一级缩进包装。子组件只扣始终加上的 1 列；↳ 行多出的 2 列由 truncateToWidth 吃掉。 */
-export function insetComponent(component: any): any {
+/** 行级转换包装的缓存键。 */
+type LineRenderCache = {
+	width: number;
+	source: readonly string[];
+	signature: string;
+	output: string[];
+};
+
+const lineSignature = (lines: readonly string[]): string =>
+	lines.length === 0 ? "" : lines.join("\u0000");
+
+/**
+ * 行级转换包装的缓存层。pi 在内容变化（打字/流式）时会丢掉整树布局缓存并重新
+ * 调用子组件 render；这里的包装是普通对象，不参与 pi 的 Container 缓存，
+ * 每帧重跑 truncateToWidth（逐字符解析 ANSI）是长会话卡顿的主因。
+ * 以「宽度 + 输出行」缓存：数组引用不变直接复用；引用变了再用 join 签名
+ * 比较内容，命中同样复用。
+ */
+function lineTransformComponent(
+	component: any,
+	sourceWidth: (width: number) => number,
+	transform: (line: string, width: number) => string,
+): any {
+	const caches = new Map<number, LineRenderCache>();
+	const CACHE_LIMIT = 4;
+	const compute = (lines: readonly string[], width: number): string[] => {
+		const cache = caches.get(width);
+		if (cache) {
+			if (cache.source === lines) return cache.output;
+			const signature = lineSignature(lines);
+			if (cache.signature === signature) {
+				cache.source = lines;
+				return cache.output;
+			}
+			const output = lines.map((line: string) => transform(line, width));
+			cache.source = lines;
+			cache.signature = signature;
+			cache.output = output;
+			return output;
+		}
+		const signature = lineSignature(lines);
+		const output = lines.map((line: string) => transform(line, width));
+		caches.set(width, { width, source: lines, signature, output });
+		if (caches.size > CACHE_LIMIT) {
+			const oldest = caches.keys().next().value;
+			if (oldest !== undefined) caches.delete(oldest);
+		}
+		return output;
+	};
 	const wrapped: Record<string, unknown> = {
-		render: (width: number) =>
-			component.render(Math.max(1, width - 1)).map((line: string) => {
-				const nestedMarker = line.replace(/^((?:\x1b\[[0-?]*[ -/]*[@-~])*)↳/, "$1  ↳");
-				return truncateToWidth(` ${nestedMarker}`, Math.max(0, width), "");
-			}),
-		invalidate: () => component.invalidate?.(),
+		render(width: number): string[] {
+			const lines = component.render(sourceWidth(width));
+			if (!Array.isArray(lines)) return lines;
+			return compute(lines, width);
+		},
+		invalidate: () => {
+			caches.clear();
+			component.invalidate?.();
+		},
 	};
 	// 内层 diff 声明的 remainder 行：鼠标层只能看到这个包装组件。
 	if (typeof component.isCollapsedHintLine === "function") {
@@ -32,28 +82,33 @@ export function insetComponent(component: any): any {
 	return wrapped;
 }
 
+/** 与默认工具结果相同的一级缩进包装。子组件只扣始终加上的 1 列；↳ 行多出的 2 列由 truncateToWidth 吃掉。 */
+export function insetComponent(component: any): any {
+	return lineTransformComponent(
+		component,
+		(width) => Math.max(1, width - 1),
+		(line, width) => {
+			const nestedMarker = line.replace(/^((?:\x1b\[[0-?]*[ -/]*[@-~])*)↳/, "$1  ↳");
+			return truncateToWidth(` ${nestedMarker}`, Math.max(0, width), "");
+		},
+	);
+}
+
 /**
  * 展开卡内嵌组件：`↳` 行右移 2 格（Box pad 1 + 2 = 标题文字列），其余行贴左。
  * 与折叠态 insetComponent 的 `   ↳` 同一视觉列。
  */
 export function expandedBodyComponent(component: any): any {
-	const wrapped: Record<string, unknown> = {
-		render: (width: number) =>
-			component
-				.render(width)
-				.map((line: string) =>
-					truncateToWidth(
-						line.replace(/^((?:\x1b\[[0-?]*[ -/]*[@-~])*)↳/, "$1  ↳"),
-						Math.max(0, width),
-						"",
-					),
-				),
-		invalidate: () => component.invalidate?.(),
-	};
-	if (typeof component.isCollapsedHintLine === "function") {
-		wrapped.isCollapsedHintLine = (line: string) => component.isCollapsedHintLine(line);
-	}
-	return wrapped;
+	return lineTransformComponent(
+		component,
+		(width) => width,
+		(line, width) =>
+			truncateToWidth(
+				line.replace(/^((?:\x1b\[[0-?]*[ -/]*[@-~])*)↳/, "$1  ↳"),
+				Math.max(0, width),
+				"",
+			),
+	);
 }
 
 function rawTextFromResult(result: any): string {

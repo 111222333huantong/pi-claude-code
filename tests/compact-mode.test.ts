@@ -230,10 +230,6 @@ test("config normalize keeps compact, defaults to on, command completions order 
 	assert.equal(normalizeConfig({ mode: "compact" }).mode, "compact");
 	assert.equal(normalizeConfig({}).mode, "on");
 	assert.equal(normalizeConfig({ mode: "invalid" }).mode, "on");
-	assert.equal(normalizeConfig({}).enableMarkdownEnhance, true);
-	assert.equal(normalizeConfig({ enableMarkdownEnhance: false }).enableMarkdownEnhance, false);
-	// markdownEnhance 已进 DEPRECATED_CONFIG_KEYS——不展示在 status（仍读值生效）。
-	assert.doesNotMatch(formatConfigStatus(normalizeConfig({})), /markdownEnhance=/);
 	assert.equal(normalizeConfig({}).writeDiffCollapsedLines, 0);
 	assert.equal(normalizeConfig({ writeDiffCollapsedLines: 0 }).writeDiffCollapsedLines, 0);
 	assert.equal(normalizeConfig({}).toolLabelClip, 0);

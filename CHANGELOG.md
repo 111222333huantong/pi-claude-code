@@ -3,6 +3,28 @@
 本文件记录本 fork（`pi-claude-code`）的对外变化。上游合并记录见
 [`docs/VENDOR.md`](./docs/VENDOR.md)。
 
+## [Unreleased]
+
+### 精简
+
+- 删除 table-copy 整表复制（默认关）：`renderer/table-copy.ts` 与 4 个测试文件。
+- 删除 mermaid 方言 markdown 增强：改用 pi 1.9 原生 `lovely-mermaid`；移除
+  `grok-mermaid` 依赖与 `enableMarkdownEnhance`。
+- 删除路径 OSC8 超链接：pi 原生按 `terminal.hyperlinks` 处理；移除
+  `enablePathHyperlinks`。
+- 图片粘贴：删除 535 行 `pi-paster` 扩展栈，改为约 190 行自研 Linux
+  paster（OpenCode 式 `[Image N]` 占位符 + 提交时挂 image 附件）；
+  Windows/macOS 使用 pi 原生 Ctrl+V（插入路径）。保留 `enableImagePaster` 开关。
+- 净减约 2.0k 生产 LOC、3.0k 测试 LOC；测试 982 项全绿，golden 37 项不变。
+
+### 性能
+
+- 工具结果行包装（折叠 `↳` 与展开内嵌）加按宽度缓存：pi 1.6+ 在内容变化
+  （打字/流式）时会丢弃整树布局缓存，原先每帧重跑 `truncateToWidth`
+  （逐字符解析 ANSI）。长会话实测打字帧 CPU 6.1x 下降（1811ms → 298ms /
+  400 键），`truncateToWidth` 自身 1245ms → 91ms。新增
+  `tests/tool-result-render-cache.test.ts`。
+
 ## [1.8.0] — 2026-11-18
 
 本轮：上游 v1.0.21 合并 + 生态调研对标 UX/精简专项。

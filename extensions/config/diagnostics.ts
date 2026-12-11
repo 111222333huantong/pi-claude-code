@@ -172,9 +172,6 @@ export function formatDiagnostics(): string {
 			? "- ⚠ foreign wrapper detected on assistant updateContent: another UI extension is last on the chain."
 			: "- assistant chain owner: ours",
 	);
-	lines.push(
-		"- pi-paster optional dependency sharp can be skipped with --omit=optional (see README).",
-	);
 	lines.push("");
 	lines.push("## Patch bets (upgrade checklist)");
 	for (const bet of PATCH_BETS) {

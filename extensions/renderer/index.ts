@@ -26,6 +26,7 @@ import {
 	type DefaultModeHooks,
 	installDefaultMode,
 	installToolExpandedBackground,
+	registerPublicToolRendererSpike,
 } from "./default-mode.ts";
 import { installCleanCopy } from "./mouse/clean-copy.ts";
 import { setHoveredToolGroup, setHoveredToolIo } from "./mouse/hover.ts";
@@ -141,6 +142,8 @@ export default function (
 	// 可选 override：集成测试不依赖用户全局配置。
 	if (configOverride) setConfig(normalizeConfig({ ...config, ...configOverride }));
 	const writeExecutionMetadata = new WriteExecutionMetadataStore();
+	// P0 spike：默认由 env 关闭；开启后 bash 走公开 renderer，原型补丁对其让位。
+	registerPublicToolRendererSpike(pi, writeExecutionMetadata);
 	const mouseOwner = {};
 	let installation:
 		| {

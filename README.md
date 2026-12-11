@@ -24,7 +24,7 @@
 - **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
   会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
 - **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
-  session / subagent、剪贴板图片粘贴。
+  session / subagent。
 
 ## 安装
 
@@ -37,11 +37,10 @@ pi install git:github.com/111222333huantong/pi-claude-code
 
 安装后执行 `/reload`。
 
-手动用 npm 安装时，可加 `--omit=optional` 跳过 `pi-paster` 的可选依赖
-`sharp`（体积较大，只影响部分图片缩放，图片粘贴主路径仍可用）：
+手动用 npm 安装：
 
 ```bash
-npm install --omit=optional pi-claude-code
+npm install pi-claude-code
 ```
 
 ## 界面预览
@@ -69,16 +68,13 @@ npm install --omit=optional pi-claude-code
 | --------------------- | ------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Claude Code UI        | 工具摘要、折叠展开、rich edit/write diff，以及`on` / `compact` / `off` 三种模式 | `/ccstyle`                                      |
 | 诊断                  | 版本、补丁链顺序、compat 漂移、footer 归属与配置路径                             | `/ccstyle diag`                                 |
-| Markdown 增强         | 方言 fence 的 Mermaid 渲染（`statediagram`、`classdiagram` 等）、圈数字转半角括号；标准 mermaid 交给 pi | 自动生效；`enableMarkdownEnhance: false` 关闭   |
 | Fullscreen mode       | 工具卡/group 单击展开与收起、预览、hover 高亮、回到底部按钮                 | `--tui-mode fullscreen`（pi 1.5 起默认） |
 | 配置面板              | `Essentials`（11 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
 | 上下文检查            | 查看上下文占用，并预览 System prompt、Memory、Skills、Tools definition 和消息内容 | `/context`                                      |
 | 会话记录浏览          | 全屏浏览完整会话记录，工具输出全展开；对话区有可展开的 `!` 输出时把键让给 pi | `Ctrl+O`                                        |
 | Session/Subagent 引用 | 搜索并注入历史 Session 或现有 SubAgent 的有效上下文                             | `@`                                             |
 | 资源盘点                  | 动画 mascot 启动头 + Loaded 资源面板，常驻查看命令                                    | `/loaded`                                       |
-| 图片粘贴              | 剪贴板/拖拽图片路径变为第一等附件，历史折叠预览                                      | 自动生效                                        |
-| 剪贴板粘贴                | Ctrl+V 直粘剪贴板图片或文字（仅 Windows），图片自动转附件                             | 自动生效（Windows）                             |
-| 路径超链接              | 工具标题里的文件路径变为可点击 OSC8 链接（零宽度变化）                                | `/ccstyle` Features 页，默认关                  |
+| 图片粘贴              | Linux 下 Ctrl+V 插入 `[Image N]` 占位符，提交时作为 image 附件发送；文字/图片路径自动降级 | 自动生效；`enableImagePaster: false` 关闭       |
 | 状态栏（本 fork）         | 两行 footer：model/ctx/cost/run/mcp/ext + cwd/git，无图标纯文字，主题跟随                | `/statusline`                                   |
 | 状态栏（上游）            | 显示：模型、上下文、缓存、费用、本次对话累计 token、git并适配 @narumitw/pi-usage 实时显示额度；git/缓存/token 图标可关 Nerd Font | `/ccstyle`（关掉 `/statusline` 后生效） |
 | 主题                  | 随包提供 CC Dark / CC Light / CC Dark HC / CC Light HC / Catppuccin Mocha / Catppuccin Latte 六套主题      | `/settings` → Theme                             |
@@ -104,7 +100,6 @@ npm install --omit=optional pi-claude-code
   "thinkingLiveSummary": true,       // thinking 折叠两行+实时摘要
   "footerNerdIcons": "auto",         // nerd/plain/auto——按终端探测
   "footerContextLimit": "window",    // context 芯片分母：window/compaction/both
-  "enablePathHyperlinks": false      // 工具标题路径 OSC8 链接（默认关：有的终端不支持）
 }
 ```
 
@@ -122,13 +117,10 @@ npm install --omit=optional pi-claude-code
   "enableAgentSummary": true,
   "enableWorkingMessage": true,
   "enableAliases": true,
-  "enableImagePaster": true,
-  "enableClipboardPaste": true,
+  "enableImagePaster": true,             // Linux Ctrl+V: [Image N] + 直接附件
   "enableEscSteer": true,
   "enableDoubleEscClear": true,
   "enableCompactionProgress": true,
-  "enableMarkdownEnhance": true,
-  "enableTableCopy": false,               // TSV/CSV/Markdown 整表复制（助手正文）
   "enableEditorPrefix": true,
 
   // Advanced · UI
@@ -262,7 +254,7 @@ Pi 1.x 每个 token 都会重跑整段 Markdown 的 lex/wrap（1.5 起复用渲�
 
 **Windows / WSL 有什么注意点？**
 `write` 走 Pi 官方路径解析，WSL 的 `/mnt/c/...` 会写到对应的 C 盘目录；
-Ctrl+V 直粘剪贴板只支持 Windows，且需要 `enableClipboardPaste`。
+Linux 上扩展接管 Ctrl+V（`[Image N]` + image 附件）；Windows/macOS 用 Pi 原生 Ctrl+V（插入路径）。
 
 **升级后不适应，怎么退回原生？**
 `/ccstyle off` 立即还原生渲染；配置在 `~/.pi/agent/pi-cc-extensions.json`，

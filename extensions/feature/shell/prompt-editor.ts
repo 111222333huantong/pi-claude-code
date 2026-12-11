@@ -1,9 +1,8 @@
 /**
  * 输入框 `❯` 提示符（issue #68）。
  *
- * 实现为 editor factory 的渲染包装层：保留 pi-paster 的自定义编辑器、
- * working-row 的内嵌状态开关等已有包装，只在渲染出的首内容行前加前缀。
- * 这样 image-paster / working-row / 本扩展的 factory 链不会互相覆盖。
+ * 实现为 editor factory 的渲染包装层：保留其他扩展与 working-row 的已有包装，
+ * 只在渲染出的首内容行前加前缀，factory 链不会互相覆盖。
  *
  * `inputTextIndent()` 返回输入文本起始列，footer 用它对齐左侧基线：
  * 前缀开 = editorPaddingX + 2，关 = editorPaddingX。

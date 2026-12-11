@@ -18,7 +18,6 @@ import {
 	markCompactRoundToolExpanded,
 	setHoveredCompactAssistant,
 } from "../compact-mode.ts";
-import { clearTableCopyHover } from "../table-copy.ts";
 import { isRichDiffComponent } from "../tool/diff/diff-renderer.ts";
 import { ToolGroupComponent } from "../tool/grouping.ts";
 import { isCollapseHintLine, setToolTuiFullscreen } from "../tool/names.ts";
@@ -238,7 +237,6 @@ function clearPendingCollapsePressOnMove(packet: SgrMousePacket): void {
 }
 
 function clearHoverState(): void {
-	clearTableCopyHover();
 	setHoveredToolCallId(null);
 	setHoveredToolGroup(null);
 	setHoveredThinking(null);
@@ -759,8 +757,6 @@ function patchFullscreenViewportInput(tui: any): void {
 	if (typeof original !== "function") return;
 	tui[FULLSCREEN_VIEWPORT_PATCH] = true;
 	tui.handleViewportInput = function (this: any, data: string) {
-		// 官方失焦会清选区；同步熄灭表格复制按钮的 hover 状态。
-		if (data === FULLSCREEN_FOCUS_OUT && clearTableCopyHover()) tui.requestRender?.();
 		if (toolMouseInteractionActive() && tui.mode === "fullscreen") {
 			// 滚动输入（wheel/pageUp/end 等）后同步回到底部按钮显隐；
 			// 官方 viewport 会消费键盘，扩展监听器无法补偿，必须在这里调度。

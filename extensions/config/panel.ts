@@ -896,27 +896,6 @@ export async function showCcstylePanel(
 			"Aliases disabled.",
 			config.enableAliases,
 		);
-		const imagePasterToggle = featureToggleSetting(
-			"enableImagePaster",
-			"Image paster",
-			"Pasted/dropped image paths become first-class attachments. Next restart applies.",
-			"Image paster disabled.",
-			config.enableImagePaster,
-		);
-		const pathHyperlinksToggle = featureToggleSetting(
-			"enablePathHyperlinks",
-			"Path hyperlinks",
-			"File paths in tool titles become clickable OSC8 links. Next restart applies.",
-			"Path hyperlinks disabled.",
-			config.enablePathHyperlinks,
-		);
-		const clipboardPasteToggle = featureToggleSetting(
-			"enableClipboardPaste",
-			"Clipboard paste",
-			"Ctrl+V pastes clipboard images or text on Windows. Next restart applies.",
-			"Clipboard paste disabled.",
-			config.enableClipboardPaste,
-		);
 		const escSteerToggle = featureToggleSetting(
 			"enableEscSteer",
 			"Esc steer",
@@ -951,20 +930,6 @@ export async function showCcstylePanel(
 			"Two-line footer: model/ctx/cost/mcp/ext + cwd/git. Own statusline.json. Next restart applies.",
 			"Statusline disabled, Pi native footer only.",
 			readStatuslineConfig().enabled,
-		);
-		const markdownEnhanceToggle = featureToggleSetting(
-			"enableMarkdownEnhance",
-			"Markdown enhance",
-			"Mermaid dialects and circled-number conversion. Next restart applies.",
-			"Markdown enhancements off; another extension can own the markdown pass.",
-			config.enableMarkdownEnhance,
-		);
-		const tableCopyToggle = featureToggleSetting(
-			"enableTableCopy",
-			"Copy table",
-			"Copy assistant-body tables as TSV / CSV / Markdown in Fullscreen main chat. Next restart applies.",
-			"Table copy actions off; another extension can own table interactions.",
-			config.enableTableCopy,
 		);
 		const footerCurrencySetting = {
 			id: "footerCurrency",
@@ -1122,15 +1087,10 @@ export async function showCcstylePanel(
 			enableAgentSummary: agentSummaryToggle,
 			enableWorkingMessage: workingMessageToggle,
 			enableAliases: aliasesToggle,
-			enableImagePaster: imagePasterToggle,
-			enablePathHyperlinks: pathHyperlinksToggle,
-			enableClipboardPaste: clipboardPasteToggle,
 			enableEscSteer: escSteerToggle,
 			enableDoubleEscClear: doubleEscClearToggle,
 			liveToolPreview: livePreviewToggle,
 			enableCompactionProgress: compactionProgressToggle,
-			enableMarkdownEnhance: markdownEnhanceToggle,
-			enableTableCopy: tableCopyToggle,
 		};
 
 		const onSettingChange = (id: string, value: string) => {
@@ -1546,7 +1506,6 @@ export async function showCcstylePanel(
 					thinkingLiveSummarySetting,
 					footerNerdIconsSetting,
 					footerContextLimitSetting,
-					pathHyperlinksToggle.setting,
 				],
 			},
 			{
@@ -1564,14 +1523,10 @@ export async function showCcstylePanel(
 					agentSummaryToggle.setting,
 					workingMessageToggle.setting,
 					aliasesToggle.setting,
-					imagePasterToggle.setting,
-					clipboardPasteToggle.setting,
 					escSteerToggle.setting,
 					doubleEscClearToggle.setting,
 					compactionProgressToggle.setting,
 					statuslineToggle.setting,
-					markdownEnhanceToggle.setting,
-					tableCopyToggle.setting,
 				],
 			},
 			{

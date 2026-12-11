@@ -1,7 +1,6 @@
 import { isAbsolute, posix, resolve, win32 } from "node:path";
-import { pathToFileURL } from "node:url";
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
-import { hyperlink, visibleWidth } from "@earendil-works/pi-tui";
+import { visibleWidth } from "@earendil-works/pi-tui";
 import { config } from "../../config/config.ts";
 import { resolveAgentTitle } from "../../feature/reference/agent-titles.ts";
 import { oneLine } from "../../utils/format.ts";
@@ -381,17 +380,7 @@ export function fitToolCallSummary(summary: ToolCallSummary, width: number): str
 	const pathWidth = Math.max(0, width - visibleWidth(prefix) - 1);
 	if (pathWidth <= 0) return headToWidth(prefix, width, "…");
 	const shown = truncatePathToWidth(summary.path.value, Math.min(pathWidth, clipLimit()));
-	return `${prefix} ${linkPath(shown, summary.path.absolute)}`;
-}
-
-/** OSC8 文件超链接：先截断再包（序列零宽，不断行）；关开关或无绝对路径时原文。 */
-function linkPath(display: string, absolute: string | undefined): string {
-	if (!config.enablePathHyperlinks || !absolute) return display;
-	try {
-		return hyperlink(display, pathToFileURL(absolute).toString());
-	} catch {
-		return display;
-	}
+	return `${prefix} ${shown}`;
 }
 
 /** 展示路径对应的绝对路径（相对路径按 cwd 解析），解析失败回 undefined。 */

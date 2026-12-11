@@ -1,26 +1,27 @@
 /**
- * Windows Ctrl+V 双通道粘贴（OpenCode 同款行为）。
+ * OpenCode 式图片粘贴：`[Image N]` 占位符 + 直接附件。
  *
- * 背景：Windows Terminal 默认把 Ctrl+V 拦截为"终端粘贴"，图片没有文本形态，
- * 按下后应用侧要么什么都收不到，要么只收到一个空 bracketed-paste。
- * OpenCode 的解法是按键到达应用时自己读剪贴板（有图挂图、有字贴字），
- * 本模块把同一套搬到 Pi 扩展 API 上：
+ * pi 原生 Ctrl+V 会把图片写成临时文件并插入路径；连续粘贴时两个路径还会
+ * 直接拼在一起。本模块在 Linux 上接管 Ctrl+V：
  *
- * 1. `Ctrl+V` 快捷键直达应用 → 先读图（pi-paster 的 PowerShell 链路），
- *    无图再读文字（CRLF→LF），空剪贴板给提示；
- * 2. 空 bracketed-paste（`\x1b[200~\x1b[201~`）→ 静默走同一流程（不提示，
- *    避免无关空粘贴刷屏），覆盖终端吞键但透出空壳的情况；
- * 3. 图片走"占位标记 + input 钩子挂附件"（pi-image-tools 验证过的模式），
- *    文字走 `pasteToEditor` 光标处插入。
+ * 1. 读剪贴板图片 → 在光标处插入 `[Image N] `（带尾随空格，天然分隔）；
+ * 2. 提交时 `input` 钩子把占位符换成真正的 image 附件，模型直接看到图；
+ * 3. 剪贴板是图片文件路径 → 读文件挂附件；否则按普通文字插入；
+ * 4. 空 bracketed-paste 壳（终端吞键）走同一流程，800ms 防抖。
  *
- * 两路共用 800ms 防抖：同一按键同时触发快捷键和空粘贴时只执行一次。
- * 仅 Windows 生效；不碰 editor 工厂，与 image-paster / working-row 无冲突。
+ * 与 OpenCode 的 prompt 实现对齐；不含编辑器工厂替换，不依赖 pi-paster。
+ * Windows / macOS 仍用 pi 原生粘贴（插入路径）。
  */
-import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { extname } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readClipboardImage } from "pi-paster";
 import { config } from "../config/config.ts";
+import {
+	type ClipboardImage,
+	type LinuxClipboardImageResult,
+	readLinuxClipboardImage,
+	readLinuxClipboardText,
+} from "./clipboard-linux.ts";
 
 /** 占位标记 `[Image N]`：按入队顺序编号，会话内递增。 */
 export const clipboardImageMarker = (n: number): string => `[Image ${n}]`;
@@ -34,7 +35,17 @@ export const EMPTY_BRACKETED_PASTE = "\x1b[200~\x1b[201~";
 /** 两路触发的去重窗口（毫秒）。 */
 export const PASTE_DEBOUNCE_MS = 800;
 
-const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp"]);
+/** 单张图片上限，与 pi 原生读剪贴板一致。 */
+export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+const IMAGE_MIME_BY_EXTENSION: Record<string, string> = {
+	".png": "image/png",
+	".jpg": "image/jpeg",
+	".jpeg": "image/jpeg",
+	".webp": "image/webp",
+	".gif": "image/gif",
+	".bmp": "image/bmp",
+};
 
 type PendingImage = { type: "image"; data: string; mimeType: string };
 
@@ -42,25 +53,9 @@ export type ClipboardPasteDeps = {
 	enabled?: boolean;
 	platform?: string;
 	now?: () => number;
-	readImage?: () => ReturnType<typeof readClipboardImage>;
+	readImage?: () => LinuxClipboardImageResult;
 	readText?: () => string | undefined;
 };
-
-/** Windows 剪贴板文字（CRLF→LF）。失败/无文字返回 undefined。 */
-export function readClipboardText(): string | undefined {
-	try {
-		const result = spawnSync(
-			"powershell.exe",
-			["-NoProfile", "-NonInteractive", "-Command", "Get-Clipboard -Raw"],
-			{ timeout: 5000, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-		);
-		if (result.status !== 0) return undefined;
-		const text = (result.stdout || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
-		return text === "" ? undefined : text;
-	} catch {
-		return undefined;
-	}
-}
 
 /** 纯扩展名判定（大小写不敏感）；存在性由调用方确认。 */
 export function isImageFilePath(text: string): boolean {
@@ -69,7 +64,7 @@ export function isImageFilePath(text: string): boolean {
 	const lower = trimmed.toLowerCase();
 	const dot = lower.lastIndexOf(".");
 	if (dot < 0) return false;
-	return IMAGE_EXTENSIONS.has(lower.slice(dot));
+	return lower.slice(dot) in IMAGE_MIME_BY_EXTENSION;
 }
 
 /** 文本里出现的占位编号（按首次出现顺序，去重）。 */
@@ -84,32 +79,49 @@ export function findMarkerNumbers(text: string): number[] {
 	return [...seen];
 }
 
-export function stripMarkers(text: string): string {
-	return text
-		.replace(IMAGE_MARKER_RE, "")
-		.replace(/\n{3,}/g, "\n\n")
-		.trim();
-}
-
 export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDeps = {}): boolean {
 	const enabled = deps.enabled ?? true;
 	const platform = deps.platform ?? process.platform;
-	if (!enabled || platform !== "win32") return false;
+	// 仅 Linux：Windows/macOS 用 pi 原生粘贴，避免在未验证平台接管 Ctrl+V。
+	if (!enabled || platform !== "linux") return false;
 	const now = deps.now ?? Date.now;
-	const readImage = deps.readImage ?? readClipboardImage;
-	const readText = deps.readText ?? readClipboardText;
+	const readImage = deps.readImage ?? (() => readLinuxClipboardImage(MAX_IMAGE_BYTES));
+	const readText = deps.readText ?? (() => readLinuxClipboardText());
 	const pending = new Map<number, PendingImage>();
 	let nextMarkerNumber = 1;
 	let lastTrigger = 0;
 
 	const insertMarker = (ctx: any): void => {
 		const marker = clipboardImageMarker(nextMarkerNumber++);
+		const text = `${marker} `;
 		if (typeof ctx.ui?.pasteToEditor === "function") {
-			ctx.ui.pasteToEditor(`${marker} `);
+			ctx.ui.pasteToEditor(text);
 			return;
 		}
 		const current = typeof ctx.ui?.getEditorText === "function" ? ctx.ui.getEditorText() : "";
-		ctx.ui?.setEditorText?.(current ? `${current} ${marker}` : marker);
+		ctx.ui?.setEditorText?.(current ? `${current}${text}` : text);
+	};
+
+	const attachImage = (ctx: any, image: ClipboardImage): void => {
+		pending.set(nextMarkerNumber, {
+			type: "image",
+			data: image.data,
+			mimeType: image.mimeType,
+		});
+		insertMarker(ctx);
+	};
+
+	const attachImageFile = (ctx: any, path: string): boolean => {
+		const mimeType = IMAGE_MIME_BY_EXTENSION[extname(path).toLowerCase()];
+		if (!mimeType) return false;
+		try {
+			const bytes = readFileSync(path);
+			if (bytes.length === 0 || bytes.length > MAX_IMAGE_BYTES) return false;
+			attachImage(ctx, { data: bytes.toString("base64"), mimeType });
+			return true;
+		} catch {
+			return false;
+		}
 	};
 
 	/** 两路共用的粘贴流程。announceEmpty 只用于快捷键直按（空粘贴壳走静默）。 */
@@ -118,12 +130,7 @@ export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDep
 		try {
 			const image = readImage();
 			if (image.ok) {
-				pending.set(nextMarkerNumber, {
-					type: "image",
-					data: image.image.data,
-					mimeType: image.image.mimeType,
-				});
-				insertMarker(ctx);
+				attachImage(ctx, image.image);
 				ctx.ui.notify?.("Image attached from clipboard.", "info");
 				return;
 			}
@@ -136,26 +143,17 @@ export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDep
 		} catch {
 			raw = undefined;
 		}
-		// CRLF→LF（Windows 剪贴板常见 CRLF，OpenCode 同款归一）。
+		// 终端/剪贴板常见 CRLF，统一成 LF。
 		const text = (raw ?? "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 		const content = text.trim();
 		if (content === "") {
 			if (announceEmpty) ctx.ui.notify?.("Clipboard is empty.", "info");
 			return;
 		}
-		// 粘贴的是图片文件路径 → 直接读文件挂附件（OpenCode 同款分支）。
-		if (isImageFilePath(content) && existsSync(content)) {
-			try {
-				const data = readFileSync(content).toString("base64");
-				pending.set(nextMarkerNumber, { type: "image", data, mimeType: "image/png" });
-				insertMarker(ctx);
-				return;
-			} catch {
-				/* 读失败则按普通文字插入。 */
-			}
-		}
-		if (typeof ctx.ui?.pasteToEditor === "function") ctx.ui.pasteToEditor(text ?? "");
-		else ctx.ui?.setEditorText?.(text ?? "");
+		// 剪贴板是图片文件路径 → 直接读文件挂附件。
+		if (isImageFilePath(content) && existsSync(content) && attachImageFile(ctx, content)) return;
+		if (typeof ctx.ui?.pasteToEditor === "function") ctx.ui.pasteToEditor(text);
+		else ctx.ui?.setEditorText?.(text);
 	};
 
 	const attemptPaste = (ctx: any, announceEmpty: boolean): void => {
@@ -165,17 +163,10 @@ export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDep
 		void pasteFromClipboard(ctx, announceEmpty);
 	};
 
-	pi.registerShortcut("ctrl+v", {
-		description: "Paste clipboard image or text (Windows)",
-		handler: async (ctx) => {
-			attemptPaste(ctx, true);
-		},
-	});
-
 	pi.on("input", async (event) => {
-		if ((event as any)?.source === "extension") return { action: "continue" as const };
+		if (event.source === "extension") return { action: "continue" as const };
 		if (pending.size === 0) return { action: "continue" as const };
-		const numbers = findMarkerNumbers((event as any)?.text ?? "");
+		const numbers = findMarkerNumbers(event.text);
 		if (numbers.length === 0) {
 			// 标记被删光 = 用户放弃，丢弃全部 pending。
 			pending.clear();
@@ -190,21 +181,29 @@ export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDep
 			}
 		}
 		if (images.length === 0) return { action: "continue" as const };
+		// 标记保留在正文里：历史消息仍能看到 `[Image N]`，模型不支持图片时
+		// 也不会只剩空文本；附件另行附加。
 		return {
 			action: "transform" as const,
-			text: stripMarkers((event as any).text),
-			images: [...((event as any).images ?? []), ...images],
+			text: event.text.trim(),
+			images: [...(event.images ?? []), ...images],
 		};
 	});
 
 	let unsubscribeTerminalInput: (() => void) | undefined;
 	pi.on("session_start", (_event, ctx) => {
-		if (!ctx?.hasUI || typeof (ctx as any)?.ui?.onTerminalInput !== "function") return;
+		if (!ctx?.hasUI || typeof ctx.ui?.onTerminalInput !== "function") return;
 		unsubscribeTerminalInput?.();
-		unsubscribeTerminalInput = (ctx as any).ui.onTerminalInput((data: string) => {
+		unsubscribeTerminalInput = ctx.ui.onTerminalInput((data: string) => {
+			// 直接吃掉 Ctrl+V（0x16），避开与内置 app.clipboard.pasteImage 的快捷键冲突。
+			if (data === "\x16") {
+				attemptPaste(ctx, true);
+				return { consume: true };
+			}
 			if (typeof data === "string" && data.includes(EMPTY_BRACKETED_PASTE)) {
 				attemptPaste(ctx, false);
 			}
+			return undefined;
 		});
 	});
 	pi.on("session_shutdown", () => {
@@ -218,5 +217,5 @@ export function registerClipboardPaste(pi: ExtensionAPI, deps: ClipboardPasteDep
 }
 
 export default function (pi: ExtensionAPI): void {
-	registerClipboardPaste(pi, { enabled: config.enableClipboardPaste });
+	registerClipboardPaste(pi, { enabled: config.enableImagePaster });
 }

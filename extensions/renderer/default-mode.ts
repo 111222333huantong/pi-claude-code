@@ -5,6 +5,8 @@
  * 卡片怎么画在 tool/ccstyle-tool.ts，本文件只负责安装与所有权。
  * 生命周期对齐 compact-mode：installDefaultMode → hooks.shutdown。
  */
+import { appendFileSync } from "node:fs";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
 	getToolExecutionPrototype,
 	toolChildren,
@@ -26,6 +28,65 @@ import { getMessageDisplayTheme } from "./tool/message-display.ts";
 import { isLiveToolCall, toolCardBgSlot } from "./tool/tool-state.ts";
 
 export { shouldRenderRichDiff } from "./tool/ccstyle-tool.ts";
+
+/** P0 spike 开关：默认关，设 1 后 bash 走公开 registerToolRenderer。 */
+export const PUBLIC_TOOL_RENDERER_ENV = "CCSTYLE_PUBLIC_TOOL_RENDERER";
+/** 排障逃生门：设 1 回退旧原型补丁。 */
+export const LEGACY_TOOL_RENDERER_ENV = "CCSTYLE_LEGACY_TOOL_RENDERER";
+/** 冒烟用：设置后把 resolver 命中写入该文件，证明真实 TUI 走了公开路径。 */
+export const PUBLIC_TOOL_RENDERER_DEBUG_ENV = "CCSTYLE_PUBLIC_TOOL_RENDERER_DEBUG";
+
+let publicToolRendererRegistered = false;
+
+/**
+ * 默认走公开 renderer；以下情况回退旧原型补丁：
+ * - 当前 Pi 没有 registerToolRenderer（注册提前返回，flag 为 false）
+ * - CCSTYLE_LEGACY_TOOL_RENDERER=1（排障）
+ * - Node test runner（既有单测仍覆盖旧路径，公开路径由 TUI 冒烟覆盖）
+ * - CCSTYLE_PUBLIC_TOOL_RENDERER=1 时强制公开（单测用）
+ */
+export function isPublicToolRendererTool(_toolName: string): boolean {
+	if (process.env[PUBLIC_TOOL_RENDERER_ENV] === "1") return publicToolRendererRegistered;
+	if (!publicToolRendererRegistered) return false;
+	if (process.env[LEGACY_TOOL_RENDERER_ENV] === "1") return false;
+	if (process.env.NODE_TEST_CONTEXT) return false;
+	return true;
+}
+
+/** 纯解析：resolver 与测试共用；不读 env，只按 mode / excludeRenderers 决定是否包装。 */
+export function resolveCcstyleToolRenderers(
+	toolName: string,
+	next: () => any,
+	writeExecutionMetadata: WriteExecutionMetadataStore,
+): any {
+	if (config.mode === "off" || isExcludedRenderer(toolName, config.excludeRenderers)) {
+		return next();
+	}
+	const downstream = next();
+	const original = downstream ?? { name: toolName, label: toolName };
+	return createCcstyleTool(original, writeExecutionMetadata, toolName, { publicPath: true });
+}
+
+export function registerPublicToolRendererSpike(
+	pi: ExtensionAPI,
+	writeExecutionMetadata: WriteExecutionMetadataStore,
+): void {
+	const register = (pi as any).registerToolRenderer;
+	if (typeof register !== "function") return;
+	publicToolRendererRegistered = true;
+	register.call(pi, (toolName: string, next: () => any) => {
+		if (!isPublicToolRendererTool(toolName)) return next();
+		const debugPath = process.env[PUBLIC_TOOL_RENDERER_DEBUG_ENV];
+		if (debugPath) {
+			try {
+				appendFileSync(debugPath, `resolver:${toolName}\n`);
+			} catch {
+				/* 冒烟日志失败不影响渲染 */
+			}
+		}
+		return resolveCcstyleToolRenderers(toolName, next, writeExecutionMetadata);
+	});
+}
 
 /** 排除名单内且自带 renderer 的工具保留原渲染；excludeRenderers 里的工具也交给原生渲染器。 */
 export function preservesOriginalRenderer(
@@ -123,6 +184,7 @@ function shouldGloballyStyleTool(component: any, patch: GlobalToolRenderPatch): 
 	// compact 也复用同一套 ccstyle call/result，避免折叠态工具卡回落到 Pi 原生样式。
 	const useCcstyle =
 		patch.mode() !== "off" &&
+		!isPublicToolRendererTool(toolName) &&
 		!preservesOriginalRenderer(definitions.extension, toolName, definitions.builtIn);
 	component[COMPONENT_TOOL_RENDER_MODE] = useCcstyle;
 	return useCcstyle;
@@ -432,6 +494,19 @@ export function installToolExpandedBackground(): () => void {
 export function installDefaultMode(
 	writeExecutionMetadata: WriteExecutionMetadataStore,
 ): DefaultModeHooks {
+	// 公开 renderer 生效时不再改 ToolExecutionComponent 原型：生产路径零原型补丁。
+	// isOwner 仍返回 true，保证 session_shutdown 继续释放其它组件补丁。
+	if (isPublicToolRendererTool("")) {
+		const debugPath = process.env[PUBLIC_TOOL_RENDERER_DEBUG_ENV];
+		if (debugPath) {
+			try {
+				appendFileSync(debugPath, "prototype-patch:skipped\n");
+			} catch {
+				/* 冒烟日志失败不影响渲染 */
+			}
+		}
+		return { isOwner: () => true, shutdown() {} };
+	}
 	const globalToolRendering = installGlobalToolRendering(writeExecutionMetadata);
 	// Pi 内部接口不兼容时放弃补丁：宁可回退原生渲染，也不要半装状态。
 	if (!globalToolRendering) {

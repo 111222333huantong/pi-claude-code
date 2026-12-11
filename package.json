@@ -74,9 +74,7 @@
 	"dependencies": {
 		"@shikijs/cli": "^4.0.2",
 		"diff": "^9.0.0",
-		"grok-mermaid": "^0.2.2",
-		"jiti": "^2.7.0",
-		"pi-paster": "^0.2.3"
+		"jiti": "^2.7.0"
 	},
 	"bundledDependencies": [],
 	"peerDependencies": {

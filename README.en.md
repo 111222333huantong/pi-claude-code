@@ -28,7 +28,7 @@
   event-driven caches, not per-frame session walks — Pi stays smooth after hours
   (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
 - **Small conveniences**: `/context` breakdown, `/loaded` resource inventory,
-  `@` references to past sessions / subagents, clipboard image paste.
+  `@` references to past sessions / subagents.
 
 ## Install
 
@@ -41,12 +41,10 @@ pi install git:github.com/111222333huantong/pi-claude-code
 
 Run `/reload` after installation.
 
-When installing manually with npm, add `--omit=optional` to skip `pi-paster`'s
-optional `sharp` dependency (large; only affects some image resizing, the main
-paste path still works):
+When installing manually with npm:
 
 ```bash
-npm install --omit=optional pi-claude-code
+npm install pi-claude-code
 ```
 
 ## Preview
@@ -75,15 +73,12 @@ header reports the group's **total time**, each row its output volume (`12 lines
 | --------------------------- | ----------------------------------------------------------------------------------------- | ----------------------------------------------- |
 | Claude Code UI              | Tool summaries, expand/collapse, rich edit/write diffs, and `on` / `compact` / `off` modes | `/ccstyle`                                      |
 | Diagnostics                 | Versions, patch-chain order, compat drift, footer owner and config paths                  | `/ccstyle diag`                                 |
-| Markdown enhancements       | Mermaid dialects in non-standard fences (`statediagram`, `classdiagram`…) and circled-number conversion; plain mermaid goes to pi | Automatic; turn off with `enableMarkdownEnhance: false` |
 | Fullscreen mode             | Tool card/group expand and collapse on click, previews, hover highlight, and a back-to-bottom button | `--tui-mode fullscreen` (default since pi 1.5) |
 | Settings panel              | `Style / Features / UI / Diff / Thinking / Footer` tabs                                   | `/ccstyle`                                      |
 | Context inspection          | Usage breakdown and previews for the system prompt, memory, skills, tools definition, and messages | `/context`                                      |
 | Session/Subagent references | Search and inject effective context from previous Sessions or existing SubAgents          | `@`                                             |
 | Loaded resources            | Animated mascot header with a Loaded resource panel                                       | `/loaded`                                       |
-| Image paster                | Pasted/dropped image paths become first-class attachments with collapsible history previews | Automatic                                     |
-| Clipboard paste             | Ctrl+V pastes clipboard images or text (Windows only); images become attachments          | Automatic (Windows)                             |
-| Path hyperlinks             | File paths in tool titles become clickable OSC8 links (zero width change)                 | `/ccstyle` Features tab, off by default         |
+| Image paste                 | On Linux, Ctrl+V inserts an `[Image N]` marker and attaches the image on submit; text/image paths fall back | Automatic; disable with `enableImagePaster: false` |
 | Statusline (this fork)      | Two-line footer: model/ctx/cost/run/mcp/ext + cwd/git, plain text, theme-aware                | `/statusline`                                   |
 | Status bar (upstream)       | Shows model, context, cache, cost, the conversation token total, and git; also works with `@narumitw/pi-usage` for live quota. Git/cache/token Nerd Font icons can be turned off | `/ccstyle` (applies when `/statusline` is off)                                      |
 | Theme                       | Bundled CC Dark / CC Light / CC Dark HC / CC Light HC / Catppuccin Mocha / Catppuccin Latte themes                   | `/settings` → Theme                             |
@@ -109,8 +104,6 @@ Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-exam
   "enableAgentSummary": true,              // per-turn tool summary
   "enableWorkingMessage": true,            // Working... bottom token/elapsed
   "enableAliases": true,                   // /clear, /exit aliases
-  "enableMarkdownEnhance": true,           // markdown pass: Mermaid dialects and circled-number conversion; false hands it to other extensions
-  "enableTableCopy": false,                // TSV / CSV / Markdown table copy (Fullscreen assistant bodies); enable in /ccstyle Features, restart required
   "enableEditorPrefix": true,              // editor ❯ prefix
 
   // ui
@@ -157,9 +150,7 @@ Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-exam
   "streamThrottleMs": 100,                 // merge streaming redraws every N ms; 0 = redraw every token (high CPU on long replies)
 
   // features (this fork)
-  "enableImagePaster": true,               // image paster: clipboard/dropped images as attachments
-  "enableClipboardPaste": true,            // Ctrl+V clipboard paste (Windows only)
-  "enablePathHyperlinks": false,           // OSC8 hyperlinks for file paths in titles (off by default)
+  "enableImagePaster": true,               // Linux Ctrl+V: [Image N] marker + direct image attachment
   "enableEscSteer": true,                  // empty-draft Esc aborts and auto-continues
   "enableDoubleEscClear": true,            // double Esc clears a non-empty draft
 
@@ -271,7 +262,7 @@ stream, `150`/`250` to save more CPU, or `0` to redraw every token.
 
 **Anything to know on Windows / WSL?**
 `write` uses Pi's official path resolution, so WSL `/mnt/c/...` lands on the real
-C: drive. Ctrl+V clipboard paste is Windows-only and needs `enableClipboardPaste`.
+C: drive. On Linux the extension handles Ctrl+V (`[Image N]` + image attachment); Windows/macOS use pi's native Ctrl+V (path insertion).
 
 **How do I go back to native rendering?**
 `/ccstyle off` restores it immediately; config lives in

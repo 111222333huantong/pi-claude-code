@@ -2,10 +2,11 @@
  * ccstyle 工具卡本体：call/result 渲染，不碰原型补丁。
  * default 用它接管 ToolExecutionComponent；compact 展开面板复用同一份 render。
  */
-import { Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type CompactStyleMode, config, getToolDisplayConfig } from "../../config/config.ts";
 import { fitSegmentsByPriority } from "../../utils/fit-segments.ts";
 import { oneLine } from "../../utils/format.ts";
+import { setInjectedKeyText } from "../../utils/keybindings.ts";
 import { isToolCallHovered } from "../mouse/hover.ts";
 import { expandedLineLimit } from "../transcript-scope.ts";
 import {
@@ -67,6 +68,7 @@ import {
 	scheduleAnimation,
 	setToolVisualState,
 	settledIcon,
+	TOOL_CARD_BG_SLOT,
 	toolIconColor,
 } from "./tool-state.ts";
 
@@ -395,11 +397,37 @@ function renderAgentResult(
 	);
 }
 
+/**
+ * 公开 renderer 的 renderShell 恒为 self，Pi 的原生 contentBox 不挂载；
+ * 展开态在这里用公开 Box 补回 1 格 padding + 状态底色，等价旧补丁效果。
+ */
+function withExpandedCardBackground(
+	component: any,
+	theme: any,
+	toolName: string,
+	context: any,
+	result: any,
+): any {
+	if (!component || typeof component.render !== "function") return component;
+	const status: "error" | "pending" | "success" = context?.isError
+		? "error"
+		: toolName === "edit" || toolName === "write"
+			? "pending"
+			: context?.isPartial || !result
+				? "pending"
+				: "success";
+	const slot = TOOL_CARD_BG_SLOT[status];
+	const box = new Box(1, 1, (text: string) => theme.bg(slot, text));
+	box.addChild(component);
+	return box;
+}
+
 /** 用 ccstyle call/result 包装任意工具定义。 */
 export function createCcstyleTool(
 	originalTool: any,
 	writeExecutionMetadata: WriteExecutionMetadataStore,
 	toolName: string,
+	factoryOptions: { publicPath?: boolean } = {},
 ): any {
 	const label = originalTool.label || toolName;
 	const defaultTitle = label === toolName ? humanizeToolLabel(label) : label;
@@ -410,6 +438,8 @@ export function createCcstyleTool(
 		...originalTool,
 		renderShell: "self",
 		renderCall(args: any, theme: any, context: any) {
+			// 公开 renderer 没有原型补丁的 getRenderContext 注入，按键提示在这里补记。
+			if (typeof context?.keyText === "function") setInjectedKeyText(context.keyText);
 			if (config.mode === "off") {
 				return renderDefault(originalTool, "renderCall", [args, theme, context], String(toolName));
 			}
@@ -604,6 +634,7 @@ export function createCcstyleTool(
 			};
 		},
 		renderResult(result: any, options: any, theme: any, context: any) {
+			if (typeof context?.keyText === "function") setInjectedKeyText(context.keyText);
 			if (config.mode === "off") {
 				return renderDefault(
 					originalTool,
@@ -810,7 +841,11 @@ export function createCcstyleTool(
 			const failColor = halted ? "dim" : "error";
 			if (expanded) {
 				const taskResult = renderExpandedTaskResult(toolName, text, theme, Boolean(isError));
-				if (taskResult) return taskResult;
+				if (taskResult) {
+					return factoryOptions.publicPath
+						? withExpandedCardBackground(taskResult, theme, toolName, context, result)
+						: taskResult;
+				}
 			}
 			const tasks = !isError && toolName === "TaskList" ? parseTaskList(text) : [];
 			// 落定无输出的 quiet 命令（cd/mkdir…）收敛为 completed 文案，代替光秃秃的 Done。
@@ -847,7 +882,9 @@ export function createCcstyleTool(
 				// 尾部附注只能挂在 IoView 上：鼠标层按对象识别它，包一层会断掉命中。
 				// 与折叠态保持同一写法：裸值，不写 Took。
 				if (isExpandedToolIoView(view)) view.setFooter(duration || undefined);
-				return view;
+				return factoryOptions.publicPath
+					? withExpandedCardBackground(view, theme, toolName, context, result)
+					: view;
 			}
 			if (context?.state) context.state.ccstyleIoView = undefined;
 			// 折叠态的耗时接在摘要后、展开提示前（提示必须留在行尾供鼠标层识别）。

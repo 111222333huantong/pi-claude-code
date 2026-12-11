@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 新功能
+
+- **`/rewind` 会话回滚**：列出最近 20 个用户回合，选中后把会话树截断到该
+  回合之前，并把原文回填编辑器可改再发。只回滚对话，不做代码快照
+  （shadow-git 在 2.0）；图片附件不会随预填恢复。
+
 ### 精简
 
 - 删除 table-copy 整表复制（默认关）：`renderer/table-copy.ts` 与 4 个测试文件。
@@ -15,7 +21,7 @@
 - 图片粘贴：删除 535 行 `pi-paster` 扩展栈，改为约 190 行自研 Linux
   paster（OpenCode 式 `[Image N]` 占位符 + 提交时挂 image 附件）；
   Windows/macOS 使用 pi 原生 Ctrl+V（插入路径）。保留 `enableImagePaster` 开关。
-- 净减约 2.0k 生产 LOC、3.0k 测试 LOC；测试 988 项全绿，golden 37 项不变。
+- 净减约 2.0k 生产 LOC、3.0k 测试 LOC；测试 1000 项全绿，golden 37 项不变。
 
 ### 性能
 

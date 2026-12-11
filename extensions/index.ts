@@ -11,6 +11,7 @@ import { registerAgentTitles } from "./feature/reference/agent-titles.ts";
 import sessionReference from "./feature/reference/index.ts";
 // feature
 import agentAutocomplete from "./feature/reference/subagent.ts";
+import registerRewind from "./feature/rewind/index.ts";
 // shell
 import piAliases from "./feature/shell/aliases.ts";
 import { installFlushDockedBash } from "./feature/shell/flush-docked-bash.ts";
@@ -62,6 +63,7 @@ export default function (pi: ExtensionAPI): void {
 
 	// features
 	if (config.enableContextCommand) context(pi);
+	registerRewind(pi);
 	if (config.enableSessionReference) sessionReference(pi);
 	if (config.enableSubagentAutocomplete) agentAutocomplete(pi);
 	// agent_id → 标题映射（工具卡不再显示裸 UUID；无开关，常驻但仅内存 Map）。

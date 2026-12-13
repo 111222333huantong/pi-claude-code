@@ -224,3 +224,40 @@ Set 强引用 + 事件清理，未用闭包 WeakRef；markdown.js 的
 **结论**：性能专项无新落地项，现有防线足够。剩余可做的都在「需上游
 API」象限（stable-commit lexer、cell-diff、宽表格横滚），已在文档中
 备好 issue 素材。
+
+## 八、pi 1.10.0 实机验证（2026-12-13）
+
+pi 1.9.0 → 1.10.0 升级后，用 tmux 真机跑了一遍（`pi update --self`，
+120×36，5 个全局扩展，模型走 opencode-cli）。
+
+### 1. 上游变更与本扩展的关系
+
+1.10.0 仅有一条 breaking change：codemode `reachesTools` 不再返回工具
+（改为 `pi.registerPendingNamespace()`）。本扩展不注册 codemode 工具，
+不受影响。
+
+1.10.0 另有一条渲染改动命中我们的押注面：regular 模式下屏幕上方**未
+变化的行跨帧复用**（#12991），50k 行 transcript 单帧从 57ms 降到 8ms。
+这与第六节记的 `tool-mouse` 恒等比较问题同源——手动滚动/全屏下若出现
+「位置变了但 hover/sticky 缓存没更新」，先查 `interaction.ts` 与
+`sticky-prompt.ts` 的 layout 恒等比较。
+
+### 2. 实测结果
+
+| 项 | 结果 |
+|---|---|
+| 启动 | `5 extensions`、`ext 5 on`，无扩展加载报错 |
+| `/ccstyle` | 正常：7 tab、计数、9 行 Essentials、`‹ value ›`、整行底色 |
+| `/rewind` | 菜单正常；无代码快照的回合按设计跳过 scope 菜单直接恢复对话 |
+| diff 渲染 | 正常，write 卡片显示 `▌ 1 │ ...` |
+| `/reload` | 正常，重载后面板可再次打开 |
+| 崩溃记录 | 无新增（`crashes.json` 停在 2026-12-10） |
+
+### 3. 未覆盖
+
+- 鼠标滚轮 hover、sticky prompt 全屏定位：tmux 下无法驱动鼠标事件，
+  仍属第六节 2 的待验证项。
+- 类型级兼容：`node_modules` 里 `@earendil-works/pi-*` 仍是 1.9.0，
+  `tsc --noEmit` 未针对 1.10 类型跑过。**行动项**：升级 devDependency
+  到 1.10.0 后重跑 `npm run ci`，确认 `pi-internals.ts` 里的类型断言
+  仍然成立。

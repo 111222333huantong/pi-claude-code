@@ -5,7 +5,13 @@
  * CcstylePanelHooks 注入，避免 config → renderer 循环依赖。
  */
 import { getSettingsListTheme } from "@earendil-works/pi-coding-agent";
-import { Input, matchesKey, SettingsList, truncateToWidth } from "@earendil-works/pi-tui";
+import {
+	Input,
+	matchesKey,
+	SettingsList,
+	truncateToWidth,
+	visibleWidth,
+} from "@earendil-works/pi-tui";
 import type { CompactThinkingController } from "../feature/compact-thinking.ts";
 import {
 	applyCustomFooter,
@@ -494,10 +500,11 @@ function renderSectionTabBar(
 	sections: readonly { label: string }[],
 	activeIndex: number,
 	width: number,
+	rightText = "",
 ): string {
 	const pieces: string[] = [];
 	for (let i = 0; i < sections.length; i++) {
-		if (i > 0) pieces.push(theme.fg("dim", " / "));
+		if (i > 0) pieces.push(theme.fg("dim", " · "));
 		const label = sections[i]?.label ?? "";
 		pieces.push(
 			i === activeIndex
@@ -505,7 +512,13 @@ function renderSectionTabBar(
 				: theme.fg("dim", label),
 		);
 	}
-	return truncateToWidth(pieces.join(""), Math.max(0, width));
+	let line = pieces.join("");
+	if (rightText) {
+		const right = theme.fg("dim", rightText);
+		const gap = width - visibleWidth(line) - visibleWidth(right);
+		if (gap > 2) line += " ".repeat(gap) + right;
+	}
+	return truncateToWidth(line, Math.max(0, width));
 }
 
 export async function showCcstylePanel(
@@ -1521,12 +1534,12 @@ export async function showCcstylePanel(
 			},
 			{
 				id: "advanced-style",
-				label: "Advanced · Style",
+				label: "Style",
 				items: [excludeSetting],
 			},
 			{
 				id: "advanced-features",
-				label: "Advanced · Features",
+				label: "Features",
 				items: [
 					sessionReferenceToggle.setting,
 					subagentAutocompleteToggle.setting,
@@ -1542,7 +1555,7 @@ export async function showCcstylePanel(
 			},
 			{
 				id: "advanced-ui",
-				label: "Advanced · UI",
+				label: "UI",
 				items: [
 					expandedInputSetting,
 					expandedOutputSetting,
@@ -1562,7 +1575,7 @@ export async function showCcstylePanel(
 			},
 			{
 				id: "advanced-diff",
-				label: "Advanced · Diff",
+				label: "Diff",
 				items: [
 					diffPaletteSetting,
 					diffSplitSetting,
@@ -1574,7 +1587,7 @@ export async function showCcstylePanel(
 			},
 			{
 				id: "advanced-thinking",
-				label: "Advanced · Thinking",
+				label: "Thinking",
 				items: [
 					thinkingTitleSetting,
 					thinkingPreviewSetting,
@@ -1588,7 +1601,7 @@ export async function showCcstylePanel(
 			},
 			{
 				id: "advanced-footer",
-				label: "Advanced · Footer",
+				label: "Footer",
 				items: [
 					customFooterSetting,
 					footerTokenRateSetting,
@@ -1611,7 +1624,21 @@ export async function showCcstylePanel(
 			.filter((section) => section.items.length > 0);
 
 		let activeSection = 0;
-		const settingsTheme = getSettingsListTheme();
+		let valueColumnWidth = 0;
+		const baseSettingsTheme = getSettingsListTheme();
+		const settingsTheme = {
+			...baseSettingsTheme,
+			// 值右对齐（OpenCode 新版设置同样的排版）；选中值显示 ‹ value ›。
+			// SettingsList 把值列限制在 width - labelColumn - 6，补齐到这里即贴近右边缘。
+			value: (text: string, selected: boolean) => {
+				const inner = selected ? `‹ ${text} ›` : text;
+				const pad = Math.max(0, valueColumnWidth - visibleWidth(inner));
+				return (
+					" ".repeat(pad) +
+					(selected ? theme.fg("accent", inner) : baseSettingsTheme.value(text, false))
+				);
+			},
+		};
 		const lists = sections.map(
 			(section) =>
 				new SettingsList(
@@ -1656,21 +1683,31 @@ export async function showCcstylePanel(
 			render(width: number): string[] {
 				const safeWidth = Math.max(0, Math.floor(width));
 				const rule = renderPanelRule(theme, safeWidth);
-				const body = activeList().render(safeWidth);
-				// Drop SettingsList's built-in hint — the panel footer below is the single source.
-				while (body.length > 0 && body[body.length - 1] === "") body.pop();
-				const listHintIndex = body.findIndex(
-					(line) =>
-						typeof line === "string" &&
-						(line.includes("Enter/Space to change") || line.includes("Esc to cancel")),
+				const active = sections[activeSection];
+				const labelWidths = (active?.items ?? []).map((item: { label: string }) =>
+					visibleWidth(item.label),
 				);
-				const listBody = listHintIndex >= 0 ? body.slice(0, listHintIndex) : body;
+				const maxLabelWidth = Math.min(36, Math.max(0, ...labelWidths));
+				valueColumnWidth = Math.max(1, safeWidth - maxLabelWidth - 6);
+				const body = activeList().render(safeWidth);
+				// SettingsList 的计数行移到 tab 栏右侧；提示行由面板页脚统一，避免两行重复。
+				const plain = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "").trim();
+				const listBody = body.filter((line: string) => {
+					const text = plain(line);
+					if (/^\(\d+\/\d+\)$/.test(text)) return false;
+					const lower = text.toLowerCase();
+					return !(lower.includes("to change") && lower.includes("to cancel"));
+				});
 				while (listBody.length > 0 && listBody[listBody.length - 1] === "") listBody.pop();
+
+				const selected = (activeList() as unknown as { selectedIndex: number }).selectedIndex + 1;
+				const count = active?.items.length ?? 0;
+				const counter = count > 1 ? `${selected}/${count}` : "";
 
 				// Frame: top rule · tabs · mid rule · settings · mid rule · footer · bottom rule
 				return [
 					rule,
-					renderSectionTabBar(theme, sections, activeSection, safeWidth),
+					renderSectionTabBar(theme, sections, activeSection, safeWidth, counter),
 					rule,
 					...listBody,
 					rule,
@@ -1678,7 +1715,7 @@ export async function showCcstylePanel(
 						theme.fg(
 							"dim",
 							nestedHint ||
-								`  Enter/Space to change · Enter on numbers types a custom value · Tab/Shift+Tab to switch sections · ${capitalizeKey(selectCancelShortcutText())} to close`,
+								`  ↑↓ move · Enter/Space change · Tab/Shift+Tab sections · ${capitalizeKey(selectCancelShortcutText())} close`,
 						),
 						safeWidth,
 					),

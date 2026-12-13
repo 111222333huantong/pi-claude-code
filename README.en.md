@@ -28,7 +28,7 @@
   event-driven caches, not per-frame session walks — Pi stays smooth after hours
   (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
 - **Small conveniences**: `/context` breakdown, `/loaded` resource inventory,
-  `@` references to past sessions / subagents, and `/rewind` conversation rollback.
+  `@` references to past sessions / subagents, and `/rewind` code + conversation rollback.
 
 ## Install
 

@@ -24,7 +24,7 @@
 - **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
   会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
 - **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
-  session / subagent、`/rewind` 回到上一条指令前。
+  session / subagent、`/rewind` 回滚代码与对话。
 
 ## 安装
 

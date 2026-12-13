@@ -59,7 +59,7 @@ const lookupAfterLoad = runnerPrototype.getMessageRenderer;
 
 const stripAnsi = (line: string) => line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 
-function rows(component: { render(width: number): string[] }): string[] {
+function rows(component: { render(width: number): readonly string[] }): string[] {
 	return component
 		.render(120)
 		.map((line) => stripAnsi(line).trimEnd())

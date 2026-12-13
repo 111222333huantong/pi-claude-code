@@ -381,7 +381,7 @@ class FinishedSubagentView implements Component {
 			},
 			invalidate() {},
 		});
-		return box.render(width);
+		return [...box.render(width)];
 	}
 
 	setHintHovered(hovered: boolean): void {

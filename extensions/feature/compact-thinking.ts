@@ -727,7 +727,7 @@ export class ThinkingPreviewBlock implements Component {
 			? ` ${this.paint("dim", "·")} ${this.paint("text", meta.action)}`
 			: "";
 		if (!metaText) {
-			return new Text(truncateToWidth(left, contentWidth, "…"), padding, 0).render(width);
+			return [...new Text(truncateToWidth(left, contentWidth, "…"), padding, 0).render(width)];
 		}
 		// 动作是点击/状态锚点，任何宽度下都保留；优先截断左侧标题。
 		const leftWidth = visibleWidth(left);
@@ -736,7 +736,7 @@ export class ThinkingPreviewBlock implements Component {
 			leftWidth + metaWidth > contentWidth
 				? truncateToWidth(left, Math.max(0, contentWidth - metaWidth), "…") + metaText
 				: left + metaText;
-		return new Text(line, padding, 0).render(width);
+		return [...new Text(line, padding, 0).render(width)];
 	}
 
 	private renderMarkdownBodyLines(body: string, width: number): string[] {
@@ -747,14 +747,18 @@ export class ThinkingPreviewBlock implements Component {
 		}
 		if (this.markdownTheme !== undefined) {
 			try {
-				return new Markdown(
-					body,
-					0,
-					0,
-					this.markdownTheme,
-					{ color: (text) => this.paint("muted", text), italic: false },
-					this.markdownTransform !== undefined ? { transform: this.markdownTransform } : undefined,
-				).render(Math.max(1, width));
+				return [
+					...new Markdown(
+						body,
+						0,
+						0,
+						this.markdownTheme,
+						{ color: (text) => this.paint("muted", text), italic: false },
+						this.markdownTransform !== undefined
+							? { transform: this.markdownTransform }
+							: undefined,
+					).render(Math.max(1, width)),
+				];
 			} catch {
 				// 主题未就绪等异常回退裸文本；render 内绝不抛错。
 			}
@@ -1072,7 +1076,7 @@ export class ThinkingPreviewBlock implements Component {
 					Boolean(this.text) && this.effectivePreviewLines() <= 0,
 					kind,
 				);
-		if (!hint) return new Text(headingText, padding, 0).render(width);
+		if (!hint) return [...new Text(headingText, padding, 0).render(width)];
 		const rawHint = hint.prefix + hint.action + hint.suffix;
 		const contentWidth = Math.max(1, width - padding * 2);
 		const headingBudget = Math.max(0, contentWidth - visibleWidth(rawHint));
@@ -1081,11 +1085,13 @@ export class ThinkingPreviewBlock implements Component {
 				? truncateToWidth(headingText, headingBudget, "")
 				: headingText;
 		const action = this.paint(this.hintHovered ? "text" : "dim", hint.action);
-		return new Text(
-			clipped + this.paint("dim", hint.prefix) + action + this.paint("dim", hint.suffix),
-			padding,
-			0,
-		).render(width);
+		return [
+			...new Text(
+				clipped + this.paint("dim", hint.prefix) + action + this.paint("dim", hint.suffix),
+				padding,
+				0,
+			).render(width),
+		];
 	}
 
 	/** 摘要流：折叠显示最近 N 条，展开显示全部（受 expanded max lines 保护）。 */
@@ -1129,8 +1135,8 @@ export class ThinkingPreviewBlock implements Component {
 						this.runStartIndex,
 						this.text,
 						width,
-						() =>
-							new Markdown(
+						() => [
+							...new Markdown(
 								this.text,
 								0,
 								0,
@@ -1140,6 +1146,7 @@ export class ThinkingPreviewBlock implements Component {
 									? { transform: this.markdownTransform }
 									: undefined,
 							).render(Math.max(1, width)),
+						],
 						this.theme,
 					);
 				} catch {

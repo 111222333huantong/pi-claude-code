@@ -1,5 +1,9 @@
 import { TuiMainScreen } from "@earendil-works/pi-tui";
-import { MAIN_SCREEN_DO_RENDER_PATCH, patchRegistry } from "./patch-keys.ts";
+import {
+	MAIN_SCREEN_DO_RENDER_PATCH,
+	MAIN_SCREEN_PREPARE_FRAME_PATCH,
+	patchRegistry,
+} from "./patch-keys.ts";
 
 /**
  * 官方 0.84+ 的 tui 引用是惰性 Proxy（createInteractiveTuiReference）：
@@ -30,6 +34,12 @@ type MainScreenDoRenderPatch = {
 	installed: (lines: string[]) => string[];
 };
 
+type MainScreenPrepareFramePatch = {
+	active: boolean;
+	original: (width: number, height: number) => any;
+	installed: (width: number, height: number) => any;
+};
+
 /**
  * regular（TuiMainScreen）模式的 doRender 走差分绘制：一旦第一个变化行落在
  * previousViewportTop 之上（终端写不进 scrollback 的区域），只能
@@ -39,13 +49,28 @@ type MainScreenDoRenderPatch = {
  * 被反复清空，滚动条回弹、视口钉住，直到输出结束才恢复。
  *
  * 视口上方的行本就无法重写，只剩「清回滚重打」与「scrollback 保留旧文本」
- * 两条路。这里选后者：applyLineResets 是差分比较前最后一个拿到整帧的环节，
- * 把 previousLines 的视口上方前缀直接对齐新帧，差分只看到可写区域，照常增量
- * 绘制。代价仅是 scrollback 里那几行停留在最后一次实际写入的内容。
+ * 两条路。这里选后者：在差分比较前把 previousLines 的视口上方前缀对齐新帧，
+ * 差分只看到可写区域，照常增量绘制。代价仅是 scrollback 里那几行停留在
+ * 最后一次实际写入的内容。
+ *
+ * 挂点随上游实现走：pi ≤ 1.9 用 applyLineResets，1.10+ 改用 prepareFrame
+ * （applyLineResets 已删除，prepareFrame 是差分比较前最后一个拿到整帧的环节）。
  */
 export function installMainScreenDoRenderPatch(): void {
 	const prototype = TuiMainScreen.prototype as any;
-	if (typeof prototype?.applyLineResets !== "function") return;
+	// 1.10+ 优先：TuiBase 仍保留 applyLineResets（alt-screen 在用），但它已不参与
+	// regular 主屏的差分，只有 prepareFrame 是有效挂点。
+	if (typeof prototype?.prepareFrame === "function") {
+		installPrepareFramePatch(prototype);
+		return;
+	}
+	if (typeof prototype?.applyLineResets === "function") {
+		installApplyLineResetsPatch(prototype);
+	}
+}
+
+/** pi ≤ 1.9：applyLineResets 是差分比较前最后一个拿到整帧的环节。 */
+function installApplyLineResetsPatch(prototype: any): void {
 	const previous = patchRegistry.get<MainScreenDoRenderPatch>(MAIN_SCREEN_DO_RENDER_PATCH);
 	if (previous) previous.active = false;
 	const original =
@@ -70,4 +95,38 @@ export function installMainScreenDoRenderPatch(): void {
 	};
 	prototype.applyLineResets = patch.installed;
 	patchRegistry.install(MAIN_SCREEN_DO_RENDER_PATCH, patch);
+}
+
+/** pi 1.10+：prepareFrame 返回 { rawLines, lines, pureRows, kittyRows, cursorPos }。 */
+function installPrepareFramePatch(prototype: any): void {
+	const previous = patchRegistry.get<MainScreenPrepareFramePatch>(MAIN_SCREEN_PREPARE_FRAME_PATCH);
+	if (previous) previous.active = false;
+	const original =
+		previous && prototype.prepareFrame === previous.installed
+			? previous.original
+			: prototype.prepareFrame;
+	const patch: MainScreenPrepareFramePatch = {
+		active: true,
+		original,
+		installed(this: any, width: number, height: number) {
+			const frame = original.call(this, width, height);
+			if (!patch.active) return frame;
+			const prev = this.previousLines;
+			const lines = frame?.lines;
+			if (!Array.isArray(prev) || !Array.isArray(lines)) return frame;
+			const previousHeight = Math.floor(Number(this.previousHeight) || 0);
+			const previousViewportTop = Math.max(0, Math.floor(Number(this.previousViewportTop) || 0));
+			const heightChanged = previousHeight !== 0 && previousHeight !== height;
+			const previousBufferLength =
+				previousHeight > 0 ? previousViewportTop + previousHeight : height;
+			const top = Math.min(
+				heightChanged ? Math.max(0, previousBufferLength - height) : previousViewportTop,
+				lines.length,
+			);
+			for (let i = 0; i < top; i++) prev[i] = lines[i];
+			return frame;
+		},
+	};
+	prototype.prepareFrame = patch.installed;
+	patchRegistry.install(MAIN_SCREEN_PREPARE_FRAME_PATCH, patch);
 }

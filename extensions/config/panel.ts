@@ -199,7 +199,7 @@ function buildFooterChipsSubmenu(
 	onClose: () => void,
 	onLiveChange: () => void,
 ): {
-	render: (width: number) => string[];
+	render: (width: number) => readonly string[];
 	invalidate: () => void;
 	handleInput: (data: string) => void;
 } {
@@ -312,7 +312,7 @@ function buildExcludeRenderersSubmenu(
 	onClose: () => void,
 	onLiveChange: () => void,
 ): {
-	render: (width: number) => string[];
+	render: (width: number) => readonly string[];
 	invalidate: () => void;
 	handleInput: (data: string) => void;
 } {
@@ -372,7 +372,7 @@ function buildValueInputSubmenu(
 	},
 	closeSubmenu: (selected?: string) => void,
 ): {
-	render: (width: number) => string[];
+	render: (width: number) => readonly string[];
 	invalidate: () => void;
 	handleInput: (data: string) => void;
 } {

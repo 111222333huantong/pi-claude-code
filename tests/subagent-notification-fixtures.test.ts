@@ -108,7 +108,7 @@ test("fixtures hold only allowed fields and synthetic values", () => {
 
 const stripAnsi = (line: string) => line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 
-function plainRows(lines: string[]): string[] {
+function plainRows(lines: readonly string[]): string[] {
 	const rows = lines.map((line) => stripAnsi(line).trimEnd());
 	while (rows.length && !rows[0]) rows.shift();
 	while (rows.length && !rows.at(-1)) rows.pop();
@@ -218,7 +218,7 @@ test("every format expands to exactly the details its payload supplies", () => {
 
 test("narrow expanded cards wrap within the width without losing text", () => {
 	// 边框字符随折行重复，比较文字时连边框一起去掉。
-	const squash = (rows: string[]) => rows.join("").replace(/[\s│├└]/g, "");
+	const squash = (rows: readonly string[]) => rows.join("").replace(/[\s│├└]/g, "");
 	for (const fixture of fixtures) {
 		const wide = squash(plainRows(standalone(fixture, true).render(120)));
 		for (const width of [20, 30, 40]) {

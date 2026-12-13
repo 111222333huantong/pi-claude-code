@@ -20,7 +20,11 @@ const theme = {
 	},
 } as any;
 
-function renderOverwriteExpanded(previousContent: string, content: string, width = 100): string[] {
+function renderOverwriteExpanded(
+	previousContent: string,
+	content: string,
+	width = 100,
+): readonly string[] {
 	return renderWriteDiffResult(
 		content,
 		{

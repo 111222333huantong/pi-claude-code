@@ -31,7 +31,7 @@ const {
 
 const stripAnsi = (line: string) => line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
 
-function plain(lines: string[]): string[] {
+function plain(lines: readonly string[]): string[] {
 	return lines.map(stripAnsi).filter((line) => line.trim());
 }
 
@@ -150,7 +150,7 @@ test("the row names the outcome unless the agent simply completed", () => {
 	assert.equal(expanded[5], " │ completed (steered)");
 });
 
-function card(lines: string[]): string[] {
+function card(lines: readonly string[]): string[] {
 	const rows = lines.map((line) => stripAnsi(line).trimEnd());
 	while (rows.length && !rows[0]) rows.shift();
 	while (rows.length && !rows.at(-1)) rows.pop();
@@ -237,7 +237,7 @@ test("narrow standalone rows stay within the width and expanded text survives wr
 		],
 	};
 	// 边框字符随折行重复，比较文字时连边框一起去掉。
-	const squash = (rows: string[]) => rows.join("").replace(/[\s│├└]/g, "");
+	const squash = (rows: readonly string[]) => rows.join("").replace(/[\s│├└]/g, "");
 	const wide = squash(card(standalone(details, true).render(200)));
 	for (const width of [20, 30, 40, 120]) {
 		for (const expanded of [false, true]) {

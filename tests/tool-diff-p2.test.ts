@@ -26,7 +26,11 @@ const theme = {
 	},
 } as any;
 
-function renderOverwriteExpanded(previousContent: string, content: string, width = 100): string[] {
+function renderOverwriteExpanded(
+	previousContent: string,
+	content: string,
+	width = 100,
+): readonly string[] {
 	return renderWriteDiffResult(
 		content,
 		{
@@ -41,7 +45,7 @@ function renderOverwriteExpanded(previousContent: string, content: string, width
 	).render(width);
 }
 
-const strip = (rows: string[]) => rows.map(stripVTControlCharacters).join("\n");
+const strip = (rows: readonly string[]) => rows.map(stripVTControlCharacters).join("\n");
 
 test("write hunks separated by gap rows with hidden line counts", () => {
 	const oldLines = Array.from({ length: 30 }, (_, i) => `line ${i + 1}`);

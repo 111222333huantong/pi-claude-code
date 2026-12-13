@@ -147,11 +147,36 @@ export function codemodeCodeLines(
 /**
  * 所以包一层 `() => { … }` 再取中间那一行。失败或没着色时退回原文。
  */
+/** 按可见字符裁掉前后包装，样式码一律保留（1.10 起 highlight 会给整行铺垫底色）。 */
+function sliceVisible(styled: string, from: number, to: number): string {
+	let out = "";
+	let col = 0;
+	for (let i = 0; i < styled.length; i++) {
+		if (styled[i] === "\x1b") {
+			const code = /^\x1b\[[0-9;]*m/.exec(styled.slice(i));
+			if (code) {
+				out += code[0];
+				i += code[0].length - 1;
+				continue;
+			}
+		}
+		if (col >= from && col < to) out += styled[i];
+		col += 1;
+	}
+	return out;
+}
+
 export function highlightCodeSummary(summary: string): string {
 	try {
-		const lines = highlightCode(`() => { ${summary} }`, "javascript");
-		const colored = lines[0]?.replace(/^\(\) => \{ /, "").replace(/ \}$/, "");
-		return colored && stripAnsi(colored) === summary ? colored : summary;
+		const prefix = "() => { ";
+		const suffix = " }";
+		const lines = highlightCode(`${prefix}${summary}${suffix}`, "javascript");
+		const line = lines[0] ?? "";
+		const plain = stripAnsi(line);
+		// 包装文本本身也带样式码，不能再按正则剥；按可见字符裁剪后校验内文。
+		if (plain !== `${prefix}${summary}${suffix}`) return summary;
+		const inner = sliceVisible(line, prefix.length, plain.length - suffix.length);
+		return inner && stripAnsi(inner) === summary ? inner : summary;
 	} catch {
 		return summary;
 	}

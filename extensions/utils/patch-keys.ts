@@ -62,6 +62,9 @@ export const TOOL_GROUPING_GENERATION_KEY = Symbol.for("pi.ccstyle.tool-grouping
 
 // ── regular 主屏渲染补丁 ──
 export const MAIN_SCREEN_DO_RENDER_PATCH = Symbol.for("pi.ccstyle.main-screen-do-render-patch");
+export const MAIN_SCREEN_PREPARE_FRAME_PATCH = Symbol.for(
+	"pi.ccstyle.main-screen-prepare-frame-patch",
+);
 
 // ── fullscreen 粘性用户消息头 ──
 export const STICKY_PROMPT_MARKER_PATCH = Symbol.for("pi.ccstyle.sticky-prompt-marker-patch");

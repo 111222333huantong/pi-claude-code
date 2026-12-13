@@ -606,7 +606,11 @@ test("codemode Input show-more 预览带 js 围栏（弹框按 Markdown 着色�
 		// pi 的 Markdown 用完整语言名渲染围栏，并用 highlightCode 给代码行上色
 		const fenced = opened.find((body) => body.includes("```javascript"));
 		assert.ok(fenced, `Input 预览应带 javascript 围栏，实际: ${JSON.stringify(opened)}`);
-		assert.match(fenced!, /\x1b\[38;2;\d+;\d+;\d+mconst\x1b\[39m a =/, "围栏内代码着语法色");
+		assert.match(
+			fenced!,
+			/\x1b\[38;2;\d+;\d+;\d+mconst\x1b\[39m(?:\x1b\[[0-9;]*m)* a =/,
+			"围栏内代码着语法色",
+		);
 		assert.ok(!fenced!.includes("code:"), "预览正文不带 code: 标签");
 	} finally {
 		installToolMouseInteraction({});

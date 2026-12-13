@@ -160,8 +160,10 @@ function realFrame(t: TestContext) {
 		Object.assign(config, previous);
 		setKeybindings(bindings);
 	});
+	// renderNow() 置 contentChanged，等价于真实 Pi 每次 requestRender 后的取帧；
+	// 直接 doRender() 在 1.10 会命中布局复用缓存，组件 render 不再被调用。
 	const render = () => {
-		renderer.doRender();
+		renderer.renderNow();
 		return renderer.getScreenLines() as string[];
 	};
 	render();

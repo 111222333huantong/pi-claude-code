@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 兼容
+
+- 兼容 pi 1.10.0：regular 整页补丁改挂 `prepareFrame`（`applyLineResets` 保留为
+  1.9 及更早的回退路径）；`render` 返回类型按上游 `readonly string[]` 放宽；
+  codemode 代码摘要着色适配新的整行底色输出。
+
 ## [2.0.0-rc.1] — 2026-12-13
 
 ### 新功能

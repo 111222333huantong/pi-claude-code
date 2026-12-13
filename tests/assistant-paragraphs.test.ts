@@ -32,7 +32,7 @@ const identityTheme = {
 
 installCodeBlockBox();
 
-const plain = (lines: string[]) =>
+const plain = (lines: readonly string[]) =>
 	lines.map((line) => stripTerminalSequencesPreservingLayout(line).trimEnd());
 
 test("首行打点，续行补 3 空格对齐", () => {

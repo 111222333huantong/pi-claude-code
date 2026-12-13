@@ -24,7 +24,7 @@
 - **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
   会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
 - **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
-  session / subagent。
+  session / subagent、`/rewind` 回到上一条指令前。
 
 ## 安装
 
@@ -71,6 +71,7 @@ npm install pi-claude-code
 | Fullscreen mode       | 工具卡/group 单击展开与收起、预览、hover 高亮、回到底部按钮                 | `--tui-mode fullscreen`（pi 1.5 起默认） |
 | 配置面板              | `Essentials`（10 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
 | 上下文检查            | 查看上下文占用，并预览 System prompt、Memory、Skills、Tools definition 和消息内容 | `/context`                                      |
+| 会话回滚              | 回到最近的用户回合之前，对话截断并把原文回填编辑器；代码快照在 2.0             | `/rewind`                                       |
 | 会话记录浏览          | 全屏浏览完整会话记录，工具输出全展开；对话区有可展开的 `!` 输出时把键让给 pi | `Ctrl+O`                                        |
 | Session/Subagent 引用 | 搜索并注入历史 Session 或现有 SubAgent 的有效上下文                             | `@`                                             |
 | 资源盘点                  | 动画 mascot 启动头 + Loaded 资源面板，常驻查看命令                                    | `/loaded`                                       |
@@ -85,7 +86,7 @@ npm install pi-claude-code
 
 ## 配置
 
-`/ccstyle` 装完即用最顺手——**以下 10 项是 Essentials**（面板第一页），其余 60+ 高级/遗留键收在 `Advanced` 分组（点开面板按 Tab 切换）：
+`/ccstyle` 装完即用最顺手——**以下 9 项是 Essentials**（面板第一页），其余 48 项高级/遗留键收在 `Advanced` 分组（点开面板按 Tab 切换）：
 
 ```jsonc
 {

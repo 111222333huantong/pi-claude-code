@@ -28,7 +28,7 @@
   event-driven caches, not per-frame session walks — Pi stays smooth after hours
   (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
 - **Small conveniences**: `/context` breakdown, `/loaded` resource inventory,
-  `@` references to past sessions / subagents.
+  `@` references to past sessions / subagents, and `/rewind` conversation rollback.
 
 ## Install
 
@@ -76,6 +76,7 @@ header reports the group's **total time**, each row its output volume (`12 lines
 | Fullscreen mode             | Tool card/group expand and collapse on click, previews, hover highlight, and a back-to-bottom button | `--tui-mode fullscreen` (default since pi 1.5) |
 | Settings panel              | `Style / Features / UI / Diff / Thinking / Footer` tabs                                   | `/ccstyle`                                      |
 | Context inspection          | Usage breakdown and previews for the system prompt, memory, skills, tools definition, and messages | `/context`                                      |
+| Rewind                      | Roll the conversation back to before an earlier prompt and refill the editor (conversation only; code snapshots land in 2.0) | `/rewind`                        |
 | Session/Subagent references | Search and inject effective context from previous Sessions or existing SubAgents          | `@`                                             |
 | Loaded resources            | Animated mascot header with a Loaded resource panel                                       | `/loaded`                                       |
 | Image paste                 | On Linux, Ctrl+V inserts an `[Image N]` marker and attaches the image on submit; text/image paths fall back | Automatic; disable with `enableImagePaster: false` |

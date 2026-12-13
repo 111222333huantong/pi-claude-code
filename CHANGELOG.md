@@ -5,6 +5,13 @@
 
 ## [Unreleased]
 
+### 新功能
+
+- **`/rewind` 代码快照**：每回合第一次 `edit`/`write` 前把文件内容存进 shadow
+  git（`~/.pi/agent/rewind/`，每项目保留 50 回合、单文件 8MB 上限）。菜单新增
+  “代码+对话 / 仅代码 / 仅对话 / 从此重新总结”；`rewindCodeSnapshots: false`
+  可关闭。bash 命令造成的改动不在快照范围内。
+
 ## [1.9.0] — 2026-12-13
 
 ### 新功能

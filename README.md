@@ -71,7 +71,7 @@ npm install pi-claude-code
 | Fullscreen mode       | 工具卡/group 单击展开与收起、预览、hover 高亮、回到底部按钮                 | `--tui-mode fullscreen`（pi 1.5 起默认） |
 | 配置面板              | `Essentials`（10 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
 | 上下文检查            | 查看上下文占用，并预览 System prompt、Memory、Skills、Tools definition 和消息内容 | `/context`                                      |
-| 会话回滚              | 回到最近的用户回合之前，对话截断并把原文回填编辑器；代码快照在 2.0             | `/rewind`                                       |
+| 会话回滚              | 回到最近的用户回合之前：文件恢复到回合开始前，对话可截断并回填原文编辑器 | `/rewind` |
 | 会话记录浏览          | 全屏浏览完整会话记录，工具输出全展开；对话区有可展开的 `!` 输出时把键让给 pi | `Ctrl+O`                                        |
 | Session/Subagent 引用 | 搜索并注入历史 Session 或现有 SubAgent 的有效上下文                             | `@`                                             |
 | 资源盘点                  | 动画 mascot 启动头 + Loaded 资源面板，常驻查看命令                                    | `/loaded`                                       |

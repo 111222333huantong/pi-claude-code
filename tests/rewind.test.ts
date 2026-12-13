@@ -115,6 +115,7 @@ test("registerRewind registers the /rewind command", () => {
 	let name = "";
 	let description = "";
 	const pi = {
+		on: () => {},
 		registerCommand: (command: string, options: { description?: string }) => {
 			name = command;
 			description = options.description ?? "";

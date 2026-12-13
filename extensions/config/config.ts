@@ -72,6 +72,8 @@ export const DEFAULT_TOOL_DISPLAY_CONFIG: ToolDisplayConfig = {
 
 export type Config = {
 	mode: CompactStyleMode;
+	/** /rewind 的代码快照（edit/write 前写 shadow git）；默认开。 */
+	rewindCodeSnapshots: boolean;
 	excludeRenderers: string[];
 	diffViewMode: DiffViewMode;
 	diffIndicatorMode: DiffIndicatorMode;
@@ -292,6 +294,7 @@ export const DEPRECATED_CONFIG_KEYS = new Set<keyof Config>([
 
 export const DEFAULT_CONFIG: Config = {
 	mode: "on",
+	rewindCodeSnapshots: true,
 	excludeRenderers: [],
 	diffViewMode: DEFAULT_TOOL_DISPLAY_CONFIG.diffViewMode,
 	diffIndicatorMode: DEFAULT_TOOL_DISPLAY_CONFIG.diffIndicatorMode,
@@ -562,6 +565,7 @@ export function normalizeConfig(input: unknown): Config {
 		enableAgentSummary: source.enableAgentSummary !== false,
 		enableWorkingMessage: source.enableWorkingMessage !== false,
 		enableAliases: source.enableAliases !== false,
+		rewindCodeSnapshots: source.rewindCodeSnapshots !== false,
 		enableImagePaster: source.enableImagePaster !== false,
 		enableEscSteer: source.enableEscSteer !== false,
 		enableDoubleEscClear: source.enableDoubleEscClear !== false,

@@ -502,20 +502,21 @@ function renderSectionTabBar(
 	width: number,
 	rightText = "",
 ): string {
-	const pieces: string[] = [];
+	const pieces: string[] = ["  "];
 	for (let i = 0; i < sections.length; i++) {
 		if (i > 0) pieces.push(theme.fg("dim", " · "));
 		const label = sections[i]?.label ?? "";
 		pieces.push(
 			i === activeIndex
-				? theme.fg("text", typeof theme.bold === "function" ? theme.bold(label) : label)
+				? theme.fg("accent", typeof theme.bold === "function" ? theme.bold(label) : label)
 				: theme.fg("dim", label),
 		);
 	}
 	let line = pieces.join("");
 	if (rightText) {
 		const right = theme.fg("dim", rightText);
-		const gap = width - visibleWidth(line) - visibleWidth(right);
+		// 右侧留 2 列边距，和值列右边缘对齐。
+		const gap = width - 2 - visibleWidth(line) - visibleWidth(right);
 		if (gap > 2) line += " ".repeat(gap) + right;
 	}
 	return truncateToWidth(line, Math.max(0, width));
@@ -1643,7 +1644,8 @@ export async function showCcstylePanel(
 			(section) =>
 				new SettingsList(
 					section.items,
-					Math.min(8, Math.max(section.items.length, 1)),
+					// 9 项 Essentials 一屏放下，不因 8 行上限藏一项。
+					Math.min(12, Math.max(section.items.length, 1)),
 					settingsTheme,
 					onSettingChange,
 					() => done(),
@@ -1689,6 +1691,7 @@ export async function showCcstylePanel(
 				);
 				const maxLabelWidth = Math.min(36, Math.max(0, ...labelWidths));
 				valueColumnWidth = Math.max(1, safeWidth - maxLabelWidth - 6);
+				// SettingsList 行末自带 2 列边距；与 tab 栏计数右边缘对齐。
 				const body = activeList().render(safeWidth);
 				// SettingsList 的计数行移到 tab 栏右侧；提示行由面板页脚统一，避免两行重复。
 				const plain = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "").trim();

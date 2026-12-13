@@ -103,9 +103,9 @@ function modeSettingDescription(mode: CompactStyleMode): string {
 		return "One summary line per assistant round; edit/write reuse the same Diff preview settings as on.";
 	}
 	if (mode === "off") {
-		return "Pi native tool rendering. Diff options below still apply independently.";
+		return "Pi native tool rendering. Diff options in the Diff tab still apply independently.";
 	}
-	return "Claude Code style with rich edit/write diffs. Tune diff options below.";
+	return "Claude Code style with rich edit/write diffs. Tune diff options in the Diff tab.";
 }
 
 function excludeRenderersDescription(names: readonly string[]): string {
@@ -616,7 +616,7 @@ export async function showCcstylePanel(
 		const diffCollapsedSetting = {
 			id: "editDiffCollapsedLines",
 			label: "Edit collapsed lines",
-			description: `Auto shows small diffs in full and collapses large ones to a summary. A number caps the body at that many lines (${expandShortcutText()} / click to expand). 0 hides the body; Collapsed preview still shows a few lines. Write uses its own setting below.`,
+			description: `Auto shows small diffs in full and collapses large ones to a summary. A number caps the body at that many lines (${expandShortcutText()} / click to expand). 0 hides the body; Collapsed preview still shows a few lines.`,
 			currentValue: String(config.editDiffCollapsedLines),
 			values: [...DIFF_COLLAPSED_LINES_VALUES],
 			submenu: (_current: string, closeSubmenu: (selected?: string) => void) =>

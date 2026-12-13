@@ -14,10 +14,15 @@ after(() => {
 	rmSync(dir, { recursive: true, force: true });
 });
 
-const { config } = await import("../extensions/config/config.ts");
-const { showCcstylePanel } = await import("../extensions/config/panel.ts");
+const { config, DEFAULT_CONFIG } = await import("../extensions/config/config.ts");
+const { PANEL_VISIBLE_KEYS, showCcstylePanel } = await import("../extensions/config/panel.ts");
 const { initTheme } = await import("@earendil-works/pi-coding-agent");
 initTheme("dark");
+
+// 用例沿用 C1 前的分组行号，测试内恢复全量白名单。
+for (const key of Object.keys(DEFAULT_CONFIG)) {
+	(PANEL_VISIBLE_KEYS as Set<string>).add(key);
+}
 
 test("Completed preview accepts custom numbers and follow while retaining presets", async () => {
 	const original = { ...config };

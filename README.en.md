@@ -90,87 +90,44 @@ Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-exam
 
 ## Configuration
 
-`/ccstyle` behavior is configured through `~/.pi/agent/pi-cc-extensions.json`:
+`/ccstyle` works best with defaults: **9 Essentials** on the first panel page, 11 more common keys under the `Advanced` tabs. Every other key still applies but stays out of the panel; see [`docs/CONFIG.md`](./docs/CONFIG.md) for the full list.
 
 ```jsonc
 {
-  // style
-  "mode": "on",                            // on / compact / off
-  "excludeRenderers": [],                  // tools keeping the native renderer, matched case-insensitively; Agent always keeps its dedicated renderer
-
-  // features
-  "enableSessionReference": true,          // @ session references
-  "enableSubagentAutocomplete": true,      // @subagent:[name] completion and delegation hints
-  "enableContextCommand": true,            // /context usage check
-  "enableAgentSummary": true,              // per-turn tool summary
-  "enableWorkingMessage": true,            // Working... bottom token/elapsed
-  "enableAliases": true,                   // /clear, /exit aliases
-  "enableEditorPrefix": true,              // editor ❯ prefix
-
-  // ui
-  "expandedInputMaxLines": 5,              // expanded tool Input lines; overflow shows a footer hint
-  "expandedOutputMaxLines": 10,            // expanded tool Output lines; overflow shows a footer hint
-  "expandedPreviewMaxLines": 40,           // max lines for expanded TaskList bodies (expanded diffs always show all)
-  "toolLabelClip": 0,                      // tool summary path/command clip length; 0 = fit width
-  "showStartupHeader": true,               // startup header (logo + tips) toggle
-  "stickyUserMessage": true,               // fullscreen: pin a user message's first line once it scrolls off the top edge, until the next one takes over
-  "scrollButtonMode": "dock",              // fullscreen: extension dock row / native Pi floating overlay
-  "cleanCopy": true,                       // fullscreen selection copy drops tool tree guides, code-box borders and expand hints
-
-  // diff
-  "diffViewMode": "auto",                  // layout: auto / split / unified
-  "diffIndicatorMode": "bars",             // change indicators: bars / classic / none
-  "diffPalette": "theme",                 // palette: theme-adaptive; claude = fixed CC red/green, no highlight on removals
-  "diffSplitMinWidth": 120,                // min terminal width for side-by-side columns
-  "editDiffCollapsedLines": "auto",        // edit collapse: auto = small diffs in full, large diffs summary-only; number = fixed lines; 0 = summary only
-  "writeDiffCollapsedLines": 0,            // write collapse lines; 0 = summary line only
-  "diffCollapsedPreviewLines": "auto",     // collapsed preview: auto = up to 3 lines for pure adds/removes, up to 5 for mixed; 0 = summary only
-  "diffWordWrap": true,                    // wrap long diff lines
-
-  // thinking
-  "useSummaryTitlesAsThinkingTitle": true, // use latest summary as thinking title
-  "previewLines": 3,                       // preview content lines (blanks skipped); 0 hides
-  "completedPreviewLines": null,           // completed preview lines; null = follow previewLines, 0 = header only
-  "animationIntervalMs": 90,               // title animation interval (ms)
-  "thinkingExpandedMaxLines": 200,         // legacy raw preview tail lines; ignored in document mode
-  "thinkingLiveSummary": true,             // document mode: two-line collapsed status + full document on expand
-  "thinkingSummaryLimit": 0,               // collapsed body lines; 0 = header only (OpenCode-style)
-  "thinkingDocumentMaxLines": 0,           // expanded tail window; 0 = full document
-  "showRawThinking": false,                // kept for compatibility; document mode always shows full text
-
-  // ui (this fork)
-  "showStartupHeader": true,               // startup header (mascot + tips + Loaded) toggle
-  "startupAnimation": true,                // play the mascot build-up once per process
-  "startupSlogan": "",                     // header slogan (empty hides it)
-  "startupSloganColor": "accent",          // slogan color slot: accent / success / warning / error / text / muted
-  "quietStartup": true,                    // hide Pi's native startup listing (takes effect next session)
-  "completionBellAfterSec": 0,             // ring the bell when a turn takes over N seconds, 0 disables
-  "liveToolPreview": true,                 // live bash tail preview while running
-  "liveToolPreviewLines": 5,               // bash tail preview rows
-  "streamThrottleMs": 100,                 // merge streaming redraws every N ms; 0 = redraw every token (high CPU on long replies)
-
-  // features (this fork)
-  "enableImagePaster": true,               // Linux Ctrl+V: [Image N] marker + direct image attachment
-  "enableEscSteer": true,                  // empty-draft Esc aborts and auto-continues
-  "enableDoubleEscClear": true,            // double Esc clears a non-empty draft
-
-  // footer
-  "enableCustomFooter": true,              // upstream footer (fallback when /statusline is off)
-  "footerTokenRate": true,                 // output rate chip; false hides it
-  "footerTokenRateMode": "average",        // average: whole-prompt avg; live: trailing 1s rate
-  "footerTokenRateTtft": true,             // append TTFT to the rate chip; false shows tok/s only
-  "footerSessionTokens": false,            // conversation token total chip (Nerd Font glyph, Σ in plain text); off by default
-  "footerCurrency": "USD",                 // display currency for the footer cost
-  "footerCurrencyRate": null,              // display units per 1 cost unit; null changes the symbol only
-  "footerNerdIcons": true,                 // Nerd Font glyphs for git/cache/tokens; false = plain text
-  "footerGitStatsMode": "working",         // working (default): uncommitted; branch: cumulative net changes
-  "footerContextLimit": "window",          // context chip limit: window (default) | compaction point | both (point + window); may briefly exceed 100%
-  "footerHiddenKeys": [],                  // hidden chip keys
-  "footerLine1Keys": ["model", "context", "cache", "rate", "cost", "tokens", "pi-usage"], // chip order per line; builtins and plugins share one layout
-  "footerLine2Keys": ["cwd", "git"],       // cwd: directory and session; git: branch and changes. Either can move to any line
-  "footerLine3Keys": [],                   // painted only when a chip is visible
+  // Essentials (first /ccstyle page, 9 items)
+  "mode": "on",                      // on / compact / off
+  "stickyUserMessage": true,         // pin user messages in fullscreen
+  "liveToolPreview": true,           // live bash/grep output tail
+  "showStartupHeader": true,         // startup logo + tips
+  "diffViewMode": "auto",            // auto / split / unified
+  "diffIndicatorMode": "bars",       // bars / signs / none
+  "thinkingLiveSummary": true,       // two-line collapsed + full expand
+  "footerNerdIcons": "auto",         // nerd / plain / auto
+  "footerContextLimit": "window"     // window / compaction / both
 }
 ```
+
+```jsonc
+{
+  // Advanced (pick a tab inside /ccstyle)
+  "excludeRenderers": [],
+  "scrollButtonMode": "dock",
+  "startupSlogan": "",
+  "startupSloganColor": "accent",
+  "completionBellAfterSec": 0,
+  "editDiffCollapsedLines": "auto",
+  "diffSplitMinWidth": 120,
+  "showRawThinking": false,
+  "footerCurrency": "USD",
+  "footerCurrencyRate": null,
+  "rewindCodeSnapshots": true        // shadow-git snapshots for /rewind
+}
+```
+
+> **Design principle**: every config item asks the user to make a design decision.
+> This extension aims for a **Claude Code experience that works out of the box** —
+> 9 Essentials cover 95% of use cases, 11 common keys stay in Advanced, and the rest
+> still apply but stay out of the panel. Full reference: `docs/CONFIG.md`.
 
 > `thinkingLiveSummary: true` is the document mode: collapsed shows only the status line (OpenCode-style),
 > and expanding renders the full reasoning document without replacing the original text. Set

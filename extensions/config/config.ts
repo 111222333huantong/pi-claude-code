@@ -236,14 +236,12 @@ export const EXCLUDE_RENDERER_CANDIDATES = [
 ];
 
 /**
- * 已隐藏配置键（仍读旧值、行为生效，但不进面板/文档——新用户不可见）。
- * 按 Terraform/GitLab deprecation 模式：功能冻结、配置兼容，2.x 可考虑移除 normalize。
- * 彻底删的键（startupSlogan/startupSloganColor/scrollButtonMode）不列于此——已从 Config 移除。
+ * 已隐藏配置键（仍读旧值、行为生效，但不进 /ccstyle 面板）。
+ * 全量键与默认值见 docs/CONFIG.md；2.x 再评估是否移除 normalize。
  */
 export const DEPRECATED_CONFIG_KEYS = new Set<keyof Config>([
 	// Diff 细分调优——默认值已合理，过度细分
 	"diffPalette",
-	"diffSplitMinWidth",
 	"writeDiffCollapsedLines",
 	"diffCollapsedPreviewLines",
 	"diffWordWrap",
@@ -284,8 +282,6 @@ export const DEPRECATED_CONFIG_KEYS = new Set<keyof Config>([
 	"footerTokenRateMode",
 	"footerTokenRateTtft",
 	"footerSessionTokens",
-	"footerCurrency",
-	"footerCurrencyRate",
 	"footerGitStatsMode",
 	"footerLine1Keys",
 	"footerLine2Keys",

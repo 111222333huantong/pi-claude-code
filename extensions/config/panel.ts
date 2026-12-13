@@ -447,6 +447,35 @@ type CcstyleSection = {
 	items: any[];
 };
 
+/**
+ * /ccstyle 面板显式白名单（9 Essentials + 11 常用高级项）。
+ * 其余键仍读值生效，但只在 docs/CONFIG.md 里出现。
+ */
+export const PANEL_VISIBLE_KEYS: ReadonlySet<string> = new Set([
+	// Essentials
+	"mode",
+	"stickyUserMessage",
+	"liveToolPreview",
+	"showStartupHeader",
+	"diffViewMode",
+	"diffIndicatorMode",
+	"thinkingLiveSummary",
+	"footerNerdIcons",
+	"footerContextLimit",
+	// Advanced
+	"excludeRenderers",
+	"enableStatusline",
+	"scrollButtonMode",
+	"startupSlogan",
+	"startupSloganColor",
+	"completionBellAfterSec",
+	"editDiffCollapsedLines",
+	"diffSplitMinWidth",
+	"showRawThinking",
+	"footerCurrency",
+	"footerCurrencyRate",
+]);
+
 function isForwardTabKey(data: string): boolean {
 	return data === "\t" || matchesKey(data, "tab");
 }
@@ -1472,10 +1501,9 @@ export async function showCcstylePanel(
 		};
 
 		// Progressive disclosure（NN/g + Android settings guidelines）：
-		// Essentials 放"装完必须看一眼"的 10 项；Advanced 保留全部高级/遗留开关，
-		// 点开后再进原分组。DEPRECATED_CONFIG_KEYS 里的键不在任何 section 出现——
-		// 旧配置仍读值生效，但新用户看不到这些可调项。
-		const sections: CcstyleSection[] = [
+		// Essentials 9 项 + Advanced 11 项常用键由 PANEL_VISIBLE_KEYS 白名单决定；
+		// 其余键仍读值生效，但不进面板，全量说明见 docs/CONFIG.md。
+		const allSections: CcstyleSection[] = [
 			{
 				id: "essentials",
 				label: "Essentials",
@@ -1574,6 +1602,13 @@ export async function showCcstylePanel(
 				],
 			},
 		];
+
+		const sections: CcstyleSection[] = allSections
+			.map((section) => ({
+				...section,
+				items: section.items.filter((item) => PANEL_VISIBLE_KEYS.has(item.id)),
+			}))
+			.filter((section) => section.items.length > 0);
 
 		let activeSection = 0;
 		const settingsTheme = getSettingsListTheme();

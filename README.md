@@ -86,95 +86,43 @@ npm install pi-claude-code
 
 ## 配置
 
-`/ccstyle` 装完即用最顺手——**以下 9 项是 Essentials**（面板第一页），其余 48 项高级/遗留键收在 `Advanced` 分组（点开面板按 Tab 切换）：
+`/ccstyle` 装完即用最顺手——**9 项 Essentials** 在面板第一页，另 11 项常用键收在 `Advanced` 各 tab；其余键仍读值生效但不进面板，全量列表见 [`docs/CONFIG.md`](./docs/CONFIG.md)。
 
 ```jsonc
 {
-  // Essentials（/ccstyle 第一页）
-  "mode": "on",                      // on / compact / off——整体观感主开关
-  "stickyUserMessage": true,         // 用户消息滚出视口后钉住直到下一条指令
-  "liveToolPreview": true,           // bash/grep 执行中实时预览输出
-  "showStartupHeader": true,         // 启动头 logo/tips 开关
-  "diffViewMode": "auto",            // diff 布局：auto / split / unified
-  "diffIndicatorMode": "bars",       // diff 变更指示：bars / signs / none
-  "thinkingLiveSummary": true,       // thinking 折叠两行+实时摘要
-  "footerNerdIcons": "auto",         // nerd/plain/auto——按终端探测
-  "footerContextLimit": "window",    // context 芯片分母：window/compaction/both
+  // Essentials（/ccstyle 第一页，9 项）
+  "mode": "on",                      // on / compact / off
+  "stickyUserMessage": true,         // 全屏钉住用户消息
+  "liveToolPreview": true,           // bash/grep 运行时实时预览
+  "showStartupHeader": true,         // 启动头 logo/tips
+  "diffViewMode": "auto",            // auto / split / unified
+  "diffIndicatorMode": "bars",       // bars / signs / none
+  "thinkingLiveSummary": true,       // 折叠两行 + 展开全文
+  "footerNerdIcons": "auto",         // nerd / plain / auto
+  "footerContextLimit": "window"     // window / compaction / both
 }
 ```
 
-**Advanced**（点开 `/ccstyle` 按 Tab 进对应分组；仍读值生效，新用户不必配）：
-
 ```jsonc
 {
-  // Advanced · Style
-  "excludeRenderers": [],            // 走原生渲染的工具名
-
-  // Advanced · Features（都是默认 true 的"锦上添花"开关）
-  "enableSessionReference": true,
-  "enableSubagentAutocomplete": true,
-  "enableContextCommand": true,
-  "enableAgentSummary": true,
-  "enableWorkingMessage": true,
-  "enableAliases": true,
-  "enableImagePaster": true,             // Linux Ctrl+V: [Image N] + 直接附件
-  "enableEscSteer": true,
-  "enableDoubleEscClear": true,
-  "enableCompactionProgress": true,
-  "enableEditorPrefix": true,
-
-  // Advanced · UI
-  "expandedInputMaxLines": 5,
-  "expandedOutputMaxLines": 10,
-  "expandedPreviewMaxLines": 40,
-  "toolLabelClip": 0,
+  // Advanced（/ccstyle 按 Tab 进对应分组）
+  "excludeRenderers": [],
   "scrollButtonMode": "dock",
-  "cleanCopy": true,
-  "startupAnimation": true,
   "startupSlogan": "",
   "startupSloganColor": "accent",
-  "quietStartup": true,
   "completionBellAfterSec": 0,
-  "liveToolPreviewLines": 5,
-  "streamThrottleMs": 100,
-
-  // Advanced · Diff
-  "diffPalette": "theme",
-  "diffSplitMinWidth": 120,
   "editDiffCollapsedLines": "auto",
-  "writeDiffCollapsedLines": 0,
-  "diffCollapsedPreviewLines": "auto",
-  "diffWordWrap": true,
-
-  // Advanced · Thinking
-  "useSummaryTitlesAsThinkingTitle": true,
-  "previewLines": 3,
-  "completedPreviewLines": null,
-  "animationIntervalMs": 90,
-  "thinkingExpandedMaxLines": 200,
-  "thinkingSummaryLimit": 0,
-  "thinkingDocumentMaxLines": 0,
+  "diffSplitMinWidth": 120,
   "showRawThinking": false,
-
-  // Advanced · Footer
-  "enableCustomFooter": true,
-  "footerTokenRate": true,
-  "footerTokenRateMode": "average",
-  "footerTokenRateTtft": true,
-  "footerSessionTokens": false,
   "footerCurrency": "USD",
   "footerCurrencyRate": null,
-  "footerGitStatsMode": "working",
-  "footerHiddenKeys": [],
-  "footerLine1Keys": ["model", "context", "cache", "rate", "cost", "tokens", "pi-usage"],
-  "footerLine2Keys": ["cwd", "git"],
-  "footerLine3Keys": []
+  "rewindCodeSnapshots": true        // /rewind 的 shadow-git 快照
 }
 ```
 
 > **设计原则**：每个配置都意味着一次"让用户替设计者做决定"。本扩展的目标是
-> **开箱即用的 Claude Code 体验**——10 项 Essentials 覆盖 95% 场景，Advanced
-> 留给真正需要调优的用户，45 个已 deprecated 的键仍读值但不再展示。
+> **开箱即用的 Claude Code 体验**——9 项 Essentials 覆盖 95% 场景，11 项常用键留在
+> Advanced，其余键仍读值生效但不进面板，全量说明见 `docs/CONFIG.md`。
 
 > `thinkingLiveSummary: true` 是新的文档模式：折叠只显示状态 + 最新一句正文，展开直接给全文，
 > 原文不会被摘要替换；provider 的 `**Section title**` 会作为文档小节保留。

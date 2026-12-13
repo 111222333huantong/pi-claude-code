@@ -7,15 +7,21 @@ import test from "node:test";
 // 必须在导入 config 之前隔离 agent 目录：updateConfig 会把配置写回磁盘。
 process.env.PI_CODING_AGENT_DIR = mkdtempSync(join(tmpdir(), "ccstyle-panel-"));
 
-const { config } = await import("../extensions/config/config.ts");
+const { config, DEFAULT_CONFIG } = await import("../extensions/config/config.ts");
 const { initTheme } = await import("@earendil-works/pi-coding-agent");
-const { showCcstylePanel } = await import("../extensions/config/panel.ts");
+const { PANEL_VISIBLE_KEYS, showCcstylePanel } = await import("../extensions/config/panel.ts");
 const { applyPromptEditor, clearPromptEditor } = await import(
 	"../extensions/feature/shell/prompt-editor.ts"
 );
 
 // 面板构造 SettingsList 时要取主题；测试不渲染，只要求主题已初始化。
 initTheme("dark");
+
+// 这些用例钉住面板行的处理逻辑。C1 后部分行默认隐藏，测试里恢复全量白名单，
+// 保持原有 Tab/↑ 导航假设。
+for (const key of Object.keys(DEFAULT_CONFIG)) {
+	(PANEL_VISIBLE_KEYS as Set<string>).add(key);
+}
 
 type EditorFactory = (tui: unknown, theme: unknown, keybindings: unknown) => unknown;
 

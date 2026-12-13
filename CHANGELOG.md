@@ -12,6 +12,14 @@
   “代码+对话 / 仅代码 / 仅对话 / 从此重新总结”；`rewindCodeSnapshots: false`
   可关闭。bash 命令造成的改动不在快照范围内。
 
+### 精简
+
+- **`/ccstyle` 收敛为 20 项 / 7 个 tab**：面板改用显式白名单
+  `PANEL_VISIBLE_KEYS`，空分组不再显示；Thinking、Footer 两个 tab 保留各 1–2 个
+  长期有用的键。其余键仍读值生效，全量键表见新增的
+  [`docs/CONFIG.md`](./docs/CONFIG.md)。
+- README 配置示例从全量键压缩为 Essentials + Advanced 两段，减少误导。
+
 ## [1.9.0] — 2026-12-13
 
 ### 新功能

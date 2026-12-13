@@ -257,7 +257,24 @@ pi 1.9.0 → 1.10.0 升级后，用 tmux 真机跑了一遍（`pi update --self`
 
 - 鼠标滚轮 hover、sticky prompt 全屏定位：tmux 下无法驱动鼠标事件，
   仍属第六节 2 的待验证项。
-- 类型级兼容：`node_modules` 里 `@earendil-works/pi-*` 仍是 1.9.0，
-  `tsc --noEmit` 未针对 1.10 类型跑过。**行动项**：升级 devDependency
-  到 1.10.0 后重跑 `npm run ci`，确认 `pi-internals.ts` 里的类型断言
-  仍然成立。
+**devDependency 升级试跑（同日，已回退）**：把 `@earendil-works/pi-*`
+从锁定的 1.5.2 升到 1.10.0 后，`tsc` 与测试暴露了 1.10 的真实漂移，
+暂不升级：
+
+- 类型层：`Component.render` 改为返回 `readonly string[]`。生产侧 7 处
+  （`panel.ts` 3 处接口、`compact-thinking.ts` 3 个方法、
+  `subagent-notification.ts` 1 个方法）和测试侧 11 个 helper 需要放宽，
+  属机械改动。
+- **regular 模式整页补丁失效**：1.10 重写了帧状态（`prepareFrame()` 复用
+  上一帧行、`previousLines` 换源），`applyLineResets` 不再参与差分比较，
+  `installMainScreenDoRenderPatch` 成为空操作；长 transcript 上方内容变化
+  时的清屏/回滚风险会回来。移植需要挂到新的帧复用路径。
+- **fullscreen 滚动按钮 / sticky**：`createInteractiveTui` 改为把
+  `scrollToEndIndicator` 作为构造参数传入（`TuiAltScreen` 构造函数赋值），
+  `mouse-scroll-native` 的 dock 抑制与 sticky 绘制 3 个用例失败。
+- codemode 代码摘要着色 2 个用例失败（`highlightCode` 行为变化，疑与主题
+  初始化有关）。
+
+真机 TUI 冒烟在 1.10 下仍通过（`/ccstyle`、`/rewind`、diff、`/reload`），
+所以不是不能用，而是这三个内部机制需要移植后才能升级 devDependency。
+

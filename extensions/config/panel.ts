@@ -1707,12 +1707,24 @@ export async function showCcstylePanel(
 				const count = active?.items.length ?? 0;
 				const counter = count > 1 ? `${selected}/${count}` : "";
 
+				// 选中行整行底色：SettingsList 逐行拼接，拿不到整行背景，
+				// 因此在渲染后按光标行补一次底色（内层 fg 重置不影响背景）。
+				const rows = listBody.map((line: string) => {
+					if (typeof theme.bg !== "function" || !plain(line).startsWith("→")) return line;
+					const padded = line + " ".repeat(Math.max(0, safeWidth - visibleWidth(line)));
+					try {
+						return theme.bg("selectedBg", padded);
+					} catch {
+						return line;
+					}
+				});
+
 				// Frame: top rule · tabs · mid rule · settings · mid rule · footer · bottom rule
 				return [
 					rule,
 					renderSectionTabBar(theme, sections, activeSection, safeWidth, counter),
 					rule,
-					...listBody,
+					...rows,
 					rule,
 					truncateToWidth(
 						theme.fg(

@@ -10,8 +10,9 @@
  * - `isStreaming !== true` 一律直通（`message_end` 会无条件做最终渲染）；
  * - 流式中间帧按 `config.streamThrottleMs` 合并，尾帧用 timer 补一次，
  *   避免模型停顿或流结束时停在旧内容；
- * - 两档节奏：正常按间隔合并；积压超过 8 帧时进入 250ms 的 catch-up，
- *   立即 drain，之后回到正常间隔（Codex Smooth/CatchUp 的简化版）；
+ * - 两档节奏：正常按 `streamThrottleMs` 合并；积压超过 30 帧时进入 catch-up，
+ *   改用 40ms 间隔追赶，积压回落后退出（Codex Smooth/CatchUp 的简化版）。
+ *   catch-up 不逐帧直通，始终只画最新内容；
  * - 只合并 `updateContent`，工具调用识别在 Pi 的 `message_update` 分支里，
  *   不经过这里，因此不会漏工具。
  *
@@ -38,13 +39,19 @@ type ThrottleState = {
 	pending: any;
 	/** 自上次渲染以来被合并掉的帧数，用于两档节流。 */
 	dropped: number;
-	/** catch-up 模式的截止时间；期间不等窗口直接渲染。 */
-	catchUpUntil: number;
+	/** 当前节奏：smooth 按配置间隔，catchUp 用更短间隔追赶。 */
+	mode: "smooth" | "catchUp";
+	/** 进入 catch-up 的时间，用于最短保持窗口。 */
+	modeSince: number;
 };
 
 /** 积压超过这个帧数就进入 catch-up（Codex Smooth/CatchUp 的简化版）。 */
-const CATCH_UP_PENDING_FRAMES = 8;
-/** catch-up 持续时间：快速清掉积压，然后回到正常间隔。 */
+const CATCH_UP_PENDING_FRAMES = 30;
+/** 积压降到这个帧数以下才退出 catch-up，避免在阈值附近来回切换。 */
+const CATCH_UP_EXIT_FRAMES = 10;
+/** catch-up 间隔：比正常窗口短，但仍限制刷新频率，不逐帧直通。 */
+const CATCH_UP_INTERVAL_MS = 40;
+/** catch-up 最短保持时间：刚进入就退出会立刻再次触发。 */
 const CATCH_UP_HOLD_MS = 250;
 
 const states = new WeakMap<object, ThrottleState>();
@@ -77,7 +84,8 @@ function stateOf(component: object): ThrottleState {
 			timer: null,
 			pending: undefined,
 			dropped: 0,
-			catchUpUntil: 0,
+			mode: "smooth",
+			modeSince: 0,
 		};
 		states.set(component, state);
 	}
@@ -131,7 +139,8 @@ export function installStreamThrottle(): StreamThrottleHooks {
 			if (state) {
 				cancelPending(state);
 				state.dropped = 0;
-				state.catchUpUntil = 0;
+				state.mode = "smooth";
+				state.modeSince = 0;
 			}
 			downstream.call(this, message, isStreaming);
 			return;
@@ -145,18 +154,34 @@ export function installStreamThrottle(): StreamThrottleHooks {
 
 		const state = stateOf(this);
 		const at = now();
-		const due = !state.initialized || at - state.last >= interval;
-		const inCatchUp = state.initialized && at < state.catchUpUntil;
-		const backlog =
-			state.initialized && !due && (inCatchUp || state.dropped >= CATCH_UP_PENDING_FRAMES);
-		// 正常节奏到点，或积压过多：立即渲染。catch-up 只延长一次，
-		// 避免持续流式时永远停在“每帧都画”。
-		if (due || backlog) {
+		// 退出 catch-up：至少保持一个窗口，且积压已明显下降，避免阈值附近抖动。
+		if (
+			state.mode === "catchUp" &&
+			at - state.modeSince >= CATCH_UP_HOLD_MS &&
+			state.dropped < CATCH_UP_EXIT_FRAMES
+		) {
+			state.mode = "smooth";
+		}
+		// catch-up 只是更短的间隔，仍然只画最新内容，不逐帧回放积压。
+		const effective =
+			state.mode === "catchUp" ? Math.min(interval, CATCH_UP_INTERVAL_MS) : interval;
+		const due = !state.initialized || at - state.last >= effective;
+		if (due) {
 			cancelPending(state);
 			state.initialized = true;
 			state.last = at;
 			state.dropped = 0;
-			if (backlog && !inCatchUp) state.catchUpUntil = at + CATCH_UP_HOLD_MS;
+			downstream.call(this, message, true);
+			return;
+		}
+
+		// 积压够多：切到 catch-up 并立刻补一帧（只补最新内容）。
+		if (state.initialized && state.dropped + 1 >= CATCH_UP_PENDING_FRAMES) {
+			cancelPending(state);
+			state.mode = "catchUp";
+			state.modeSince = at;
+			state.last = at;
+			state.dropped = 0;
 			downstream.call(this, message, true);
 			return;
 		}
@@ -165,7 +190,7 @@ export function installStreamThrottle(): StreamThrottleHooks {
 		state.dropped += 1;
 		state.pending = message;
 		if (state.timer) return;
-		const delay = Math.max(0, interval - (at - state.last));
+		const delay = Math.max(0, effective - (at - state.last));
 		state.timer = setTimeout(() => {
 			state.timer = null;
 			const pending = state.pending;

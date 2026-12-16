@@ -20,6 +20,7 @@ import {
 	COMPACT_THINKING_PATCH_KEY,
 	GLOBAL_TOOL_RENDER_PATCH,
 	MAIN_SCREEN_DO_RENDER_PATCH,
+	MAIN_SCREEN_PREPARE_FRAME_PATCH,
 	MESSAGE_DISPLAY_PATCH,
 	OWN_PATCH_NAMES,
 	PATCH_NAME_KEY,
@@ -96,10 +97,20 @@ const PATCH_SLOTS: ReadonlyArray<readonly [string, symbol]> = [
 	["tool expanded background", TOOL_EXPANDED_BACKGROUND_PATCH],
 	["code block", CODE_BLOCK_PATCH],
 	["transcript gutter", TRANSCRIPT_GUTTER_PATCH_KEY],
-	["main screen do-render", MAIN_SCREEN_DO_RENDER_PATCH],
 	["tool mouse owner", TOOL_MOUSE_OWNER_KEY],
 	["write ownership", WRITE_OWNERSHIP_SLOT],
 ];
+
+/** pi ≤1.9 装 applyLineResets，1.10+ 装 prepareFrame；分开展示，避免把「换了挂点」误读成「没装」。 */
+function mainScreenPatchState(): string {
+	if (patchRegistry.get(MAIN_SCREEN_PREPARE_FRAME_PATCH) !== undefined) {
+		return "installed (prepareFrame)";
+	}
+	if (patchRegistry.get(MAIN_SCREEN_DO_RENDER_PATCH) !== undefined) {
+		return "installed (applyLineResets)";
+	}
+	return "—";
+}
 
 function footerOwner(): string {
 	const statusline = readStatuslineConfig();
@@ -152,6 +163,7 @@ export function formatDiagnostics(): string {
 	for (const [label, key] of PATCH_SLOTS) {
 		lines.push(`- ${label}: ${patchRegistry.get(key) === undefined ? "—" : "installed"}`);
 	}
+	lines.push(`- main screen: ${mainScreenPatchState()}`);
 	lines.push("");
 	lines.push("## Compatibility");
 	if (compat.length === 0) {

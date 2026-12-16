@@ -10,7 +10,7 @@ import {
 	SkillInvocationMessageComponent,
 	ToolExecutionComponent,
 } from "@earendil-works/pi-coding-agent";
-import { Container } from "@earendil-works/pi-tui";
+import { Box, Container } from "@earendil-works/pi-tui";
 import { config } from "../extensions/config/config.ts";
 import {
 	installCompactThinking,
@@ -576,6 +576,46 @@ test("lazy-proxy tui: fullscreen tool clicks expand and official input passes th
 	await new Promise<void>((resolve) => process.nextTick(resolve));
 	assert.ok(ui.widget.render(80)[0]?.includes("↓"), "PageUp away from bottom shows the button");
 	installToolMouseInteraction({});
+});
+
+test("lazy-proxy tui: 公开 renderer 的 Box 外壳不挡住 show-more", () => {
+	const strip = (line: string) => line.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "");
+	const ansiTheme = {
+		fg: (color: string, text: string) =>
+			`\x1b[${color === "text" ? "97" : color === "dim" ? "90" : "37"}m${text}\x1b[39m`,
+		bg: (_slot: string, text: string) => text,
+	};
+	const longOutput = Array.from({ length: 20 }, (_, i) => `line ${i}`).join("\n");
+	const ioView = new ExpandedToolIoView(ansiTheme, "arg: 1", longOutput, false, 3, 3);
+	// 公开 renderer 的展开体：真正的 view 外面套一层 Box（底色 + padding）。
+	const box = new Box(1, 1, (text: string) => ansiTheme.bg("toolBg", text));
+	box.addChild(ioView);
+	const tool: any = createTool("tool-public-show-more");
+	tool.expanded = true;
+	tool.rendererState = { ccstyleIoView: ioView };
+	tool.resultRendererComponent = box;
+	tool.render = () => ["✓ Bash(echo ok)", ...box.render(80)];
+	const { terminal } = createTerminalFixture();
+	const renderer = new FullscreenRenderer(tool, null, terminal);
+	const tui = createLazyProxy(() => renderer);
+	const ui = createUi(tui);
+	try {
+		installToolMouseInteraction(ui.ctx);
+		ui.widget.render(80);
+		renderer.currentLayout = fullscreenLayout(tool, null);
+		const lines = tool.render(80);
+		const row = lines.findIndex((line: string) => strip(line).includes(SHOW_MORE_LABEL));
+		assert.ok(row >= 0, "公开路径仍画出 show-more 提示");
+		const col = strip(lines[row]).indexOf(SHOW_MORE_LABEL) + 1;
+		tui.handleViewportInput(`\x1b[<35;${col};${row + 1}M`);
+		assert.equal(ioView.getHoveredSection(), "output", "hover 命中 Box 里的 view");
+		const notifiedBefore = ui.notifications.length;
+		tui.handleViewportInput(`\x1b[<0;${col};${row + 1}M`);
+		assert.ok(ui.notifications.length > notifiedBefore, "show-more 打开预览");
+		assert.equal(tool.expanded, true, "show-more 不收起卡片");
+	} finally {
+		installToolMouseInteraction({});
+	}
 });
 
 test("lazy-proxy tui: off mode keeps official jump-to-latest overlay", () => {

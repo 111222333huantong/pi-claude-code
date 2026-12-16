@@ -41,6 +41,16 @@ const BASH_PREVIEW_LINES = 20;
 // 与 Pi 的 tui.altScreen.pageUp/pageDown 同一重叠行数，翻页后保留上下文。
 const PAGE_SCROLL_OVERLAP = 4;
 const WHEEL_LINES = 3;
+/** 滚动停手多久之后才允许刷新内容：滚动帧沿用缓存，长会话不每帧重排。 */
+const SCROLL_QUIET_MS = 300;
+/** 无签名变化时的兜底刷新间隔：覆盖不受签名跟踪的组件。 */
+const STALE_REBUILD_MS = 500;
+
+let now = () => performance.now();
+/** 仅供测试/基准：替换时钟（传 null 恢复 performance.now）。 */
+export function _setTranscriptClock(fn: (() => number) | null): void {
+	now = fn ?? (() => performance.now());
+}
 
 type TranscriptUi = {
 	onTerminalInput(handler: (data: string) => { consume?: boolean } | undefined): () => void;
@@ -198,6 +208,72 @@ export function collectTranscriptItems(container: any): TranscriptItem[] {
 	return items;
 }
 
+const componentIds = new WeakMap<object, number>();
+let nextComponentId = 1;
+
+function componentIdentity(value: any): number {
+	if (!value || typeof value !== "object") return 0;
+	let id = componentIds.get(value);
+	if (id === undefined) {
+		id = nextComponentId++;
+		componentIds.set(value, id);
+	}
+	return id;
+}
+
+/** 工具结果文本长度：签名用，避免为此跑一次 render。 */
+function toolResultLength(tool: any): number {
+	try {
+		const content = tool?.toolResult?.content;
+		if (!Array.isArray(content)) return 0;
+		let total = 0;
+		for (const block of content) {
+			total += typeof block?.text === "string" ? block.text.length : 1;
+		}
+		return total;
+	} catch {
+		return 0;
+	}
+}
+
+function messageTextLength(message: any): number {
+	const content = Array.isArray(message?.content) ? message.content : [];
+	let total = 0;
+	for (const block of content) {
+		total += typeof block?.text === "string" ? block.text.length : 1;
+	}
+	return total;
+}
+
+/**
+ * 对话区内容签名：只读组件字段，不触发 render。
+ * 变了才重新收集浏览项并整屏重排；纯滚动因此只做视口切分。
+ */
+export function transcriptSignature(container: any): string {
+	if (!container) return "";
+	const children: any[] = Array.isArray(container.children) ? container.children : [];
+	const parts: string[] = [String(children.length)];
+	for (const child of children) {
+		const id = componentIdentity(child);
+		if (child instanceof AssistantMessageComponent) {
+			const streaming = (child as any).isStreaming ? 1 : 0;
+			parts.push(`a${id}:${streaming}:${messageTextLength((child as any).lastMessage)}`);
+		} else if (child instanceof ToolExecutionComponent) {
+			const tool = child as any;
+			parts.push(`t${id}:${tool.expanded ? 1 : 0}:${toolResultLength(tool)}`);
+		} else if (child instanceof ToolGroupComponent) {
+			const inner: any[] = Array.isArray((child as any).children) ? (child as any).children : [];
+			const detail = inner
+				.map((tool: any) => `${tool?.expanded ? 1 : 0}:${toolResultLength(tool)}`)
+				.join(",");
+			parts.push(`g${id}:${inner.length}:${detail}`);
+		} else {
+			parts.push(`o${id}`);
+		}
+	}
+	return parts.join("|");
+}
+
 // ---------------------------------------------------------------------------
 // 弹层
 // ---------------------------------------------------------------------------
@@ -205,6 +281,11 @@ export function collectTranscriptItems(container: any): TranscriptItem[] {
 export type TranscriptViewOptions = {
 	rows: () => number;
 	items: () => TranscriptItem[];
+	/**
+	 * 对话区内容签名：只读组件字段、不触发 render。
+	 * 提供时签名不变且不在滚动中就复用上一帧的整屏结果；缺省保持每帧重算。
+	 */
+	signature?: () => string;
 	theme: any;
 	close: () => void;
 	focused: (view: object) => boolean;
@@ -213,6 +294,15 @@ export type TranscriptViewOptions = {
 };
 
 type ScreenPoint = { row: number; col: number; scrollView?: unknown };
+
+/** 整屏渲染结果：签名与宽度都没变时直接复用，纯滚动只做视口切分。 */
+type RenderCache = {
+	width: number;
+	signature: string | undefined;
+	lines: string[];
+	promptRows: number[];
+	builtAt: number;
+};
 
 /**
  * 让 Pi 的屏幕选区跟着浏览层的正文走。
@@ -254,6 +344,10 @@ export class TranscriptView {
 	private closed = false;
 	/** 上一帧画出的滚动位置：与本帧不同就通知选区跟随。 */
 	private renderedScrollTop: number | undefined;
+	/** 整屏渲染缓存；null 表示下一帧必须重建。 */
+	private cache: RenderCache | null = null;
+	/** 最后一次用户滚动的时间：静默期内不重建，保证滚动帧成本只随视口增长。 */
+	private lastScrollAt = Number.NEGATIVE_INFINITY;
 
 	private readonly options: TranscriptViewOptions;
 
@@ -266,6 +360,7 @@ export class TranscriptView {
 	}
 
 	private scrollTo(row: number): void {
+		this.lastScrollAt = now();
 		this.scrollTop = Math.max(0, Math.min(this.maxScroll(), row));
 		this.followEnd = this.scrollTop >= this.maxScroll();
 	}
@@ -330,14 +425,8 @@ export class TranscriptView {
 		return { handled: true };
 	}
 
-	render(width: number): string[] {
-		// 其他界面抢走焦点（提问、权限确认等对话框）：让位给它。
-		if (this.options.focused(this)) this.hadFocus = true;
-		else if (this.hadFocus) queueMicrotask(() => this.close());
-
-		// 底部两行：空一行隔开正文，下面是提示。
-		const rows = Math.max(3, this.options.rows());
-		this.bodyHeight = rows - 2;
+	/** 重建整屏：收集浏览项、逐项 render、记下签名与构建时间。 */
+	private rebuild(width: number, signature: string | undefined): void {
 		const lines: string[] = [];
 		const promptRows: number[] = [];
 		withTranscriptScope(() => {
@@ -346,8 +435,35 @@ export class TranscriptView {
 				for (const line of item.view.render(width)) lines.push(stripToolFrameMarkers(line));
 			}
 		});
-		this.totalLines = lines.length;
-		this.promptRows = promptRows;
+		this.cache = { width, signature, lines, promptRows, builtAt: now() };
+	}
+
+	render(width: number): string[] {
+		// 其他界面抢走焦点（提问、权限确认等对话框）：让位给它。
+		if (this.options.focused(this)) this.hadFocus = true;
+		else if (this.hadFocus) queueMicrotask(() => this.close());
+
+		// 底部两行：空一行隔开正文，下面是提示。
+		const rows = Math.max(3, this.options.rows());
+		this.bodyHeight = rows - 2;
+
+		const signature = this.options.signature?.();
+		const at = now();
+		const scrolling = at - this.lastScrollAt < SCROLL_QUIET_MS;
+		const cached = this.cache;
+		// 没提供签名的调用方保持旧行为：每帧重算。
+		const tracked = typeof this.options.signature === "function";
+		const mustRebuild =
+			cached === null ||
+			cached.width !== width ||
+			// 没有签名的调用方（旧用法）保持每帧重排，滚动中也一样。
+			!tracked ||
+			(!scrolling && (cached.signature !== signature || at - cached.builtAt >= STALE_REBUILD_MS));
+		if (mustRebuild) this.rebuild(width, signature);
+		const built = this.cache as RenderCache;
+
+		this.totalLines = built.lines.length;
+		this.promptRows = built.promptRows;
 		if (this.followEnd) this.scrollTop = this.maxScroll();
 		else this.scrollTop = Math.min(this.scrollTop, this.maxScroll());
 		// 按键、滚轮、跟随新内容都会改滚动位置，统一在画出时结算一次。
@@ -356,7 +472,7 @@ export class TranscriptView {
 		}
 		this.renderedScrollTop = this.scrollTop;
 
-		const body = lines.slice(this.scrollTop, this.scrollTop + this.bodyHeight);
+		const body = built.lines.slice(this.scrollTop, this.scrollTop + this.bodyHeight);
 		while (body.length < this.bodyHeight) body.push("");
 		return [...body, "", this.hintLine(width)];
 	}
@@ -377,7 +493,10 @@ export class TranscriptView {
 		);
 	}
 
-	invalidate(): void {}
+	invalidate(): void {
+		// 主题/字体等外部变化：下一帧整屏重建。
+		this.cache = null;
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -435,6 +554,7 @@ function openTranscript(): void {
 				return new TranscriptView({
 					rows: () => Number(tui?.terminal?.rows) || 24,
 					items: () => collectTranscriptItems(findChatContainer(getToolMouseTui() ?? tui)),
+					signature: () => transcriptSignature(findChatContainer(getToolMouseTui() ?? tui)),
 					theme,
 					close: done,
 					focused: (view) => tui?.focusedComponent === view,

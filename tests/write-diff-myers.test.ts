@@ -3,7 +3,10 @@ import test from "node:test";
 import { stripVTControlCharacters } from "node:util";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { renderWriteDiffResult } from "../extensions/renderer/tool/diff/diff-renderer.ts";
-import { countWriteDiffStats } from "../extensions/renderer/tool/diff/diff-write-render.ts";
+import {
+	countWriteDiffStats,
+	writeDiffComputeCounters,
+} from "../extensions/renderer/tool/diff/diff-write-render.ts";
 import { DEFAULT_TOOL_DISPLAY_CONFIG } from "../extensions/renderer/tool/diff/index.ts";
 
 initTheme("dark");
@@ -95,4 +98,69 @@ test("myers overwrite: 3000 行大文件毫秒级（旧 O(N*M) 会触熔断）",
 	const elapsed = performance.now() - start;
 	assert.deepEqual(stats, { added: 1500, removed: 1500 });
 	assert.ok(elapsed < 2000, `myers 3000 行应在 2s 内，实际 ${elapsed.toFixed(0)}ms`);
+});
+
+test("write diff: 极端覆盖写折叠首屏降级为行数摘要，只跑一次 Myers", () => {
+	const size = 1500;
+	const oldLines = Array.from({ length: size }, (_, i) => `const old${i} = ${i};`);
+	const newLines = Array.from({ length: size }, (_, i) => `const next${i} = ${i + 1};`);
+	let hovered = false;
+	const component = renderWriteDiffResult(
+		newLines.join("\n"),
+		{
+			expanded: false,
+			filePath: "gen.ts",
+			previousContent: oldLines.join("\n"),
+			fileExistedBeforeWrite: true,
+			isHovered: () => hovered,
+		},
+		{ ...DEFAULT_TOOL_DISPLAY_CONFIG },
+		theme,
+		"",
+	);
+	const before = writeDiffComputeCounters.overwriteMyersCalls;
+	const start = performance.now();
+	const rows = component.render(100).map((row) => stripVTControlCharacters(row));
+	const elapsed = performance.now() - start;
+	assert.equal(writeDiffComputeCounters.overwriteMyersCalls - before, 1, "首屏只跑一次 Myers");
+	assert.ok(elapsed < 200, `降级首屏应低于 200ms，实际 ${elapsed.toFixed(0)}ms`);
+	const text = rows.join("\n");
+	assert.match(text, /large rewrite/);
+	assert.doesNotMatch(text, /\+1500 -1500/);
+
+	// Resize 换宽度：复用已算的首屏数据，不再跑 Myers。
+	const afterFirst = writeDiffComputeCounters.overwriteMyersCalls;
+	component.render(120);
+	component.render(100);
+	assert.equal(writeDiffComputeCounters.overwriteMyersCalls, afterFirst, "Resize 不重跑 Myers");
+
+	// Hover 只重画提示行，同样不该再跑 Myers。
+	hovered = true;
+	const hoverStart = performance.now();
+	component.render(100);
+	const hoverElapsed = performance.now() - hoverStart;
+	assert.equal(writeDiffComputeCounters.overwriteMyersCalls, afterFirst, "Hover 不重跑 Myers");
+	assert.ok(hoverElapsed < 10, `Hover 重渲染应低于 10ms，实际 ${hoverElapsed.toFixed(1)}ms`);
+});
+
+test("write diff: 普通覆盖写折叠行保留精确计数", () => {
+	const oldLines = Array.from({ length: 40 }, (_, i) => `line ${i}`);
+	const newLines = [...oldLines];
+	newLines[3] = "changed a";
+	newLines[9] = "changed b";
+	const rows = renderWriteDiffResult(
+		newLines.join("\n"),
+		{
+			expanded: false,
+			filePath: "sample.ts",
+			previousContent: oldLines.join("\n"),
+			fileExistedBeforeWrite: true,
+		},
+		{ ...DEFAULT_TOOL_DISPLAY_CONFIG },
+		theme,
+		"",
+	)
+		.render(100)
+		.map((row) => stripVTControlCharacters(row));
+	assert.match(rows.join("\n"), /\+2 -2/);
 });

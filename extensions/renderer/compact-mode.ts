@@ -1143,21 +1143,26 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 				}),
 			];
 			if (cardItems.length > 0) {
-				parts.push(
-					compactLiveSlot(
-						compactRoundCard(
-							cardItems,
-							(tool, innerWidth) => patch.toolOriginalRender.call(tool, innerWidth),
-							false,
-							true,
-						),
-						pad,
-					),
-				);
+				parts.push(compactLiveSlot(compactRoundCard(cardItems, renderPanelTool, false, true), pad));
 			}
 			return parts;
 		});
 		appendStopStatus(anchor, stopStatus);
+	};
+
+	// 展开回合面板里的工具：公开 renderer（定义 renderShell=self）默认画折叠卡，
+	// 回合展开时看不到正文。渲染期间临时置 expanded，让卡片按展开态出内容。
+	const renderPanelTool = (tool: any, innerWidth: number): string[] => {
+		if (tool?.toolDefinition?.renderShell !== "self" || tool.expanded === true) {
+			return patch.toolOriginalRender.call(tool, innerWidth);
+		}
+		const previous = tool.expanded;
+		tool.expanded = true;
+		try {
+			return patch.toolOriginalRender.call(tool, innerWidth);
+		} finally {
+			tool.expanded = previous;
+		}
 	};
 
 	const renderRound = (round: CompactRound): void => {
@@ -1243,7 +1248,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 					anchorChildren.push(
 						compactRoundCard(
 							cardItems,
-							(tool, innerWidth) => patch.toolOriginalRender.call(tool, innerWidth),
+							renderPanelTool,
 							// 整回合展开卡：卡内工具行归 tool 组件，可单击二次展开。
 							true,
 						),

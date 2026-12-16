@@ -26,6 +26,7 @@ import {
 	getActiveIoViewFrame,
 	type IoViewFrameState,
 	isExpandedToolIoView,
+	resolveToolIoView,
 	setActiveIoViewFrame,
 	type ToolIoSection,
 } from "../tool/tool-io.ts";
@@ -523,7 +524,7 @@ function handleFullscreenToolClick(tui: any, packet: SgrMousePacket): boolean {
 			}
 		}
 		// 普通工具截断头 show-more：打开全量预览（不收起）。
-		const view = isTool ? component.resultRendererComponent : null;
+		const view = isTool ? resolveToolIoView(component) : null;
 		if (isExpandedToolIoView(view)) {
 			const plain = stripTerminalSequencesPreservingLayout(line);
 			const section = view.matchShowMoreLine(plain);
@@ -671,7 +672,7 @@ function handleFullscreenToolHover(tui: any, packet: SgrMousePacket): void {
 				let view: ExpandedToolIoView | null = null;
 				let section: ToolIoSection | null = null;
 				if (component.expanded) {
-					const resultView = component.resultRendererComponent;
+					const resultView = resolveToolIoView(component);
 					if (isExpandedToolIoView(resultView)) {
 						view = resultView;
 						const plain = stripTerminalSequencesPreservingLayout(line);

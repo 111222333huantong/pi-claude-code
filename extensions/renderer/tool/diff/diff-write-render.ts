@@ -63,6 +63,9 @@ import { splitWriteContentLines } from "./diff-text.ts";
 
 /** structuredPatch hunk 上下文行数：与 edit 路径及 cc-tools `parseDiff` 对齐。 */
 const WRITE_DIFF_CONTEXT_LINES = 3;
+/** 折叠首屏 Myers 预算：极端覆盖写超预算即降级，展开/点击再完整计算。 */
+const WRITE_DIFF_COLLAPSED_BUDGET_MS = 15;
+const WRITE_DIFF_COLLAPSED_MAX_EDIT_LENGTH = 512;
 
 /**
  * 行数组拼回 Myers 输入：统一补末尾换行，避免 JsDiff 把 "b\n" 与 "b"
@@ -113,7 +116,26 @@ function buildWriteEntries(lines: string[]): ParsedDiffEntry[] {
  * O(N*M) LCS 全矩阵。抄 cc-tools `parseDiff`（`context: 3`），行号取自 hunk 头。
  * 无 hunk（内容完全一致）→ 全量 context，保持旧行为（不显示 "(empty file)"）。
  */
-function buildWriteOverwriteEntries(oldLines: string[], newLines: string[]): ParsedDiffEntry[] {
+interface WriteOverwriteComputation {
+	entries: ParsedDiffEntry[];
+	added: number;
+	removed: number;
+}
+
+/**
+ * 覆盖写 diff 一次算完：entries 供预览/展开面板，added/removed 供折叠行与标题。
+ * 带 budget 时（折叠首屏）超预算返回 undefined，由调用方降级为行数摘要；
+ * 展开/点击等用户动作仍走无预算调用，拿到完整结果。
+ */
+/** 测试与诊断口径：覆盖写 Myers 调用次数（Hover/Resize 应为 0 增量）。 */
+export const writeDiffComputeCounters = { overwriteMyersCalls: 0 };
+
+function computeWriteOverwriteDiff(
+	oldLines: string[],
+	newLines: string[],
+	budget?: { timeout: number; maxEditLength: number },
+): WriteOverwriteComputation | undefined {
+	writeDiffComputeCounters.overwriteMyersCalls++;
 	const patch = structuredPatch(
 		"",
 		"",
@@ -123,21 +145,29 @@ function buildWriteOverwriteEntries(oldLines: string[], newLines: string[]): Par
 		"",
 		{
 			context: WRITE_DIFF_CONTEXT_LINES,
+			...(budget ?? {}),
 		},
 	);
+	if (!patch) return undefined;
 	if (patch.hunks.length === 0) {
-		return oldLines.map((line, index) => ({
-			kind: "line",
-			lineKind: "context",
-			oldLineNumber: index + 1,
-			newLineNumber: index + 1,
-			fallbackLineNumber: `${index + 1}`,
-			content: line,
-			raw: ` ${line}`,
-			hunkIndex: 1,
-		}));
+		return {
+			added: 0,
+			removed: 0,
+			entries: oldLines.map((line, index) => ({
+				kind: "line",
+				lineKind: "context",
+				oldLineNumber: index + 1,
+				newLineNumber: index + 1,
+				fallbackLineNumber: `${index + 1}`,
+				content: line,
+				raw: ` ${line}`,
+				hunkIndex: 1,
+			})),
+		};
 	}
 	const entries: ParsedDiffEntry[] = [];
+	let added = 0;
+	let removed = 0;
 	patch.hunks.forEach((hunk, hunkOrdinal) => {
 		const hunkIndex = hunkOrdinal + 1;
 		if (hunkOrdinal > 0) {
@@ -163,11 +193,13 @@ function buildWriteOverwriteEntries(oldLines: string[], newLines: string[]): Par
 			}
 			if (marker === "-") {
 				pushWriteLineEntry(entries, "remove", oldLineNumber, null, content, hunkIndex);
+				removed++;
 				oldLineNumber++;
 				continue;
 			}
 			if (marker === "+") {
 				pushWriteLineEntry(entries, "add", null, newLineNumber, content, hunkIndex);
+				added++;
 				newLineNumber++;
 				continue;
 			}
@@ -178,7 +210,7 @@ function buildWriteOverwriteEntries(oldLines: string[], newLines: string[]): Par
 		}
 	});
 
-	return entries;
+	return { entries, added, removed };
 }
 
 interface WriteDiffData {
@@ -355,12 +387,15 @@ function renderWriteCollapsedHintLine(
 	hovered: boolean,
 	headerLabel?: string,
 	stats?: { added: number; removed: number },
+	/** 超预算降级文案：替代 overwritten/created，说明为什么没有精确计数。 */
+	degradedLabel?: string,
 ): string[] {
 	const safeWidth = normalizeDiffRenderWidth(width);
 	if (safeWidth === 0) {
 		return [""];
 	}
-	const actionLabel = headerLabel?.trim() || (wasOverwrite ? "overwritten" : "created");
+	const actionLabel =
+		degradedLabel ?? (headerLabel?.trim() || (wasOverwrite ? "overwritten" : "created"));
 	const clickLabel = showMoreHintText();
 	const counts = stats ? `+${stats.added} -${stats.removed}` : "";
 	const candidates = stats
@@ -540,15 +575,60 @@ export function renderWriteDiffResult(
 		if (detailedData) {
 			return detailedData;
 		}
-		const entries = hasComparablePrevious
-			? buildWriteOverwriteEntries(previousLines, lines)
-			: buildWriteEntries(lines);
+		const computed = hasComparablePrevious
+			? computeWriteOverwriteDiff(previousLines, lines)
+			: undefined;
+		const entries = computed ? computed.entries : buildWriteEntries(lines);
 		detailedData = buildWriteDiffData(entries);
 		highlightLine = createCodeLineHighlighter(language, theme, entries, () => {
 			cache.invalidate();
 			options.invalidate?.();
 		});
 		return detailedData;
+	}
+
+	interface CollapsedWritePreview {
+		entries?: ParsedDiffEntry[];
+		stats?: { added: number; removed: number };
+		degradedLabel?: string;
+	}
+	let collapsedPreview: CollapsedWritePreview | undefined;
+
+	/**
+	 * 折叠首屏只算一次：预览行与 +A -D 共用同一份 entries/统计。
+	 * 超预算时不给精确计数，改用行数降级文案，避免为计数再跑一遍 Myers。
+	 */
+	function getCollapsedPreview(): CollapsedWritePreview {
+		if (collapsedPreview) return collapsedPreview;
+		if (options.fileExistedBeforeWrite !== true) {
+			collapsedPreview = {
+				entries: buildWriteEntries(lines),
+				stats: { added: lines.length, removed: 0 },
+			};
+			return collapsedPreview;
+		}
+		if (
+			hasComparablePrevious &&
+			previousLines.length + lines.length <= MAX_WRITE_OVERWRITE_DIFF_LINES
+		) {
+			const computed = computeWriteOverwriteDiff(previousLines, lines, {
+				timeout: WRITE_DIFF_COLLAPSED_BUDGET_MS,
+				maxEditLength: WRITE_DIFF_COLLAPSED_MAX_EDIT_LENGTH,
+			});
+			if (computed) {
+				collapsedPreview = {
+					entries: computed.entries,
+					stats: { added: computed.added, removed: computed.removed },
+				};
+				return collapsedPreview;
+			}
+			collapsedPreview = {
+				degradedLabel: `${previousLines.length} → ${lines.length} lines · large rewrite`,
+			};
+			return collapsedPreview;
+		}
+		collapsedPreview = {};
+		return collapsedPreview;
 	}
 
 	let renderAll = options.renderAll === true;
@@ -603,37 +683,29 @@ export function renderWriteDiffResult(
 			const writeCollapsedLimit = resolveWriteCollapsedLimit(live);
 			const statsOnlyCollapsed = !options.expanded && writeCollapsedLimit === 0;
 			if (statsOnlyCollapsed) {
+				const collapsed = getCollapsedPreview();
 				const hintLines = renderWriteCollapsedHintLine(
 					options.fileExistedBeforeWrite === true,
 					safeWidth,
 					theme,
 					hovered,
 					options.headerLabel,
-					countWriteDiffStats(content, options.previousContent, options.fileExistedBeforeWrite),
+					collapsed.stats,
+					collapsed.degradedLabel,
 				);
 				const previewRows: string[] = [];
-				if (live.diffCollapsedPreviewLines !== 0 && mode !== "summary") {
-					let previewEntries: ParsedDiffEntry[] | undefined;
-					if (options.fileExistedBeforeWrite !== true) {
-						previewEntries = buildWriteEntries(lines);
-					} else if (
-						hasComparablePrevious &&
-						previousLines.length + lines.length <= MAX_WRITE_OVERWRITE_DIFF_LINES
-					) {
-						previewEntries = buildWriteOverwriteEntries(previousLines, lines);
-					}
-					if (previewEntries) {
-						const preview = renderCollapsedPreview(
-							selectCollapsedPreviewEntries(previewEntries, live.diffCollapsedPreviewLines),
-							{
-								width: safeWidth,
-								theme,
-								indicatorMode,
-								lineNumberWidth: getLineNumberWidth(previewEntries, false),
-							},
-						);
-						previewRows.push(...preview.map((row) => row.text));
-					}
+				if (live.diffCollapsedPreviewLines !== 0 && mode !== "summary" && collapsed.entries) {
+					const previewEntries = collapsed.entries;
+					const preview = renderCollapsedPreview(
+						selectCollapsedPreviewEntries(previewEntries, live.diffCollapsedPreviewLines),
+						{
+							width: safeWidth,
+							theme,
+							indicatorMode,
+							lineNumberWidth: getLineNumberWidth(previewEntries, false),
+						},
+					);
+					previewRows.push(...preview.map((row) => row.text));
 				}
 				return cache.set(
 					safeWidth,

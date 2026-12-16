@@ -2,7 +2,7 @@
  * ccstyle 工具卡本体：call/result 渲染，不碰原型补丁。
  * default 用它接管 ToolExecutionComponent；compact 展开面板复用同一份 render。
  */
-import { Box, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { Box, Spacer, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { type CompactStyleMode, config, getToolDisplayConfig } from "../../config/config.ts";
 import { fitSegmentsByPriority } from "../../utils/fit-segments.ts";
 import { oneLine } from "../../utils/format.ts";
@@ -417,8 +417,12 @@ function withExpandedCardBackground(
 				? "pending"
 				: "success";
 	const slot = TOOL_CARD_BG_SLOT[status];
-	const box = new Box(1, 1, (text: string) => theme.bg(slot, text));
+	// 公开路径没有原生 contentBox：左右各 1 格 + 尾部 1 行留白，顶部留白由
+	// renderCall 的首个空行提供，避免标题与正文之间多出一行。
+	const box = new Box(1, 0, (text: string) => theme.bg(slot, text));
 	box.addChild(component);
+	// Text("") 不产生行，尾部留白必须用 Spacer。
+	box.addChild(new Spacer(1));
 	return box;
 }
 
@@ -559,11 +563,13 @@ export function createCcstyleTool(
 						return cachedRows;
 					}
 					const viewportWidth = toolViewportWidth(width);
-					// 展开态贴左（外层 Box 已 pad 1）；折叠 self-shell 保留 1 格前导空格
-					const lead = expanded ? "" : " ";
+					// 旧补丁把整张卡包在 Box(1,1) 里，展开态标题靠外层补 1 格；
+					// 公开路径只包结果，标题要自己保留 gutter，并在顶部补一个空行。
+					const publicExpandedCard = expanded && factoryOptions.publicPath === true;
+					const lead = expanded && !publicExpandedCard ? "" : " ";
 					const callWidth = Math.max(
 						0,
-						viewportWidth - visibleWidth(icon) - 1 - (expanded ? 0 : 1),
+						viewportWidth - visibleWidth(icon) - 1 - (expanded && !publicExpandedCard ? 0 : 1),
 					);
 					cachedWidth = width;
 					cachedIcon = icon;
@@ -619,12 +625,12 @@ export function createCcstyleTool(
 								? [preview.head, ...preview.rows]
 								: [preview.head, ...preview.rows.map((row) => ` ${row}`)];
 							cachedLive = `${liveCount.text}\0${streamKey}`;
-							cachedRows = [titleLine, ...streamRows];
+							cachedRows = [...(publicExpandedCard ? [""] : []), titleLine, ...streamRows];
 							return cachedRows;
 						}
 					}
 					cachedLive = `${liveCount.text}\0${streamKey}`;
-					cachedRows = [titleLine];
+					cachedRows = publicExpandedCard ? ["", titleLine] : [titleLine];
 					return cachedRows;
 				},
 				invalidate() {
@@ -822,9 +828,14 @@ export function createCcstyleTool(
 					writeExecutionMetadata,
 					getToolDisplayConfig,
 				);
-				// 展开态由 Box(1,1) 提供内边距，首行再缩 2 格与标题文字列对齐；折叠态 inset 一级缩进
-				if (richResult)
-					return expanded ? expandedBodyComponent(richResult) : insetComponent(richResult);
+				// 展开态由 Box 提供内边距，首行再缩 2 格与标题文字列对齐；折叠态 inset 一级缩进
+				if (richResult) {
+					if (!expanded) return insetComponent(richResult);
+					const shaped = expandedBodyComponent(richResult);
+					return factoryOptions.publicPath
+						? withExpandedCardBackground(shaped, theme, toolName, context, result)
+						: shaped;
+				}
 			}
 
 			// shell 的 content 由 Pi 从尾部截断（最后 2000 行 / 50KB）；再按头部截

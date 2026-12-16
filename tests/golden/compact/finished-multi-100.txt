@@ -1,4 +1,4 @@
 
- Inspecting the renderer.
+ ● Inspecting the renderer.
 
  Ran for 9s, read×1, bash×1, grep×1 · click to show more

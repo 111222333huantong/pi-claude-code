@@ -85,30 +85,73 @@ test("stream-throttle: 尾帧 timer 补渲染，非流式调用会取消 pending
 	}
 });
 
-test("stream-throttle: 积压超过阈值时进入 catch-up 立即补帧", () => {
+test("stream-throttle: 积压进入 catch-up 后按短间隔追赶，不逐帧直通", () => {
 	const previous = config.streamThrottleMs;
 	config.streamThrottleMs = 100;
 	_setStreamThrottleEnabledForTests(true);
-	const clock = 0;
+	let clock = 0;
 	_setStreamThrottleClock(() => clock);
 	const throttle = installStreamThrottle();
 	try {
 		const component: any = new AssistantMessageComponent(message("a"), true);
 		component.updateContent(message("a"), true);
-		// 同一时刻连续 9 帧：前 8 帧合并，第 9 帧触发 catch-up。
-		for (let index = 1; index <= 9; index++) {
+		// 同一时刻连续 30 帧：达到积压阈值，立刻补最新一帧。
+		for (let index = 1; index <= 30; index++) {
 			component.updateContent(message(`b${index}`), true);
 		}
-		assert.equal(component.lastMessage.content[0].text, "b9", "backlog drains immediately");
+		assert.equal(component.lastMessage.content[0].text, "b30", "积压到阈值时立即补最新帧");
 
-		// catch-up 窗口内继续来帧也立即渲染。
+		// catch-up 间隔 40ms：窗口内继续来帧仍然合并，不逐帧渲染。
+		clock = 10;
 		component.updateContent(message("c1"), true);
+		assert.equal(component.lastMessage.content[0].text, "b30");
+
+		clock = 45;
 		component.updateContent(message("c2"), true);
 		assert.equal(component.lastMessage.content[0].text, "c2");
 
-		// 非流式帧直通并清空 catch-up 状态。
+		// 超过保持窗口且积压下降：回到正常间隔。
+		clock = 400;
+		component.updateContent(message("d1"), true);
+		assert.equal(component.lastMessage.content[0].text, "d1");
+
+		// 非流式帧直通并重置节奏。
 		component.updateContent(message("done", 2), false);
 		assert.equal(component.lastMessage.content[0].text, "done");
+	} finally {
+		throttle.dispose();
+		_setStreamThrottleClock(null);
+		_setStreamThrottleEnabledForTests(false);
+		config.streamThrottleMs = previous;
+	}
+});
+
+test("stream-throttle: 5ms 合成输入 1 秒内下游更新落在 10–26 次", () => {
+	const previous = config.streamThrottleMs;
+	config.streamThrottleMs = 100;
+	_setStreamThrottleEnabledForTests(true);
+	let clock = 0;
+	_setStreamThrottleClock(() => clock);
+	const throttle = installStreamThrottle();
+	try {
+		const component: any = new AssistantMessageComponent(message("frame-0"), true);
+		let rendered = 0;
+		let lastText = "";
+		const push = (text: string, streaming: boolean) => {
+			component.updateContent(message(text, streaming ? 1 : 2), streaming);
+			const current = component.lastMessage.content[0].text as string;
+			if (current !== lastText) {
+				lastText = current;
+				rendered += 1;
+			}
+		};
+		for (let index = 0; index < 200; index++) {
+			clock = index * 5;
+			push(`frame-${index}`, true);
+		}
+		push("final", false);
+		assert.ok(rendered >= 10 && rendered <= 26, `下游更新 ${rendered} 次，应落在 10–26`);
+		assert.equal(component.lastMessage.content[0].text, "final");
 	} finally {
 		throttle.dispose();
 		_setStreamThrottleClock(null);

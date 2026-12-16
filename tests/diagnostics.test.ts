@@ -30,3 +30,21 @@ test("formatDiagnostics reports versions, patch chain, config and compat history
 		else process.env.PI_CODING_AGENT_DIR = previousDir;
 	}
 });
+
+test("formatDiagnostics: 主屏补丁按实际挂点报告（prepareFrame）", async () => {
+	const previousDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = "/tmp/pi-cc-diag-test";
+	const { patchRegistry, MAIN_SCREEN_PREPARE_FRAME_PATCH } = await import(
+		"../extensions/utils/patch-keys.ts"
+	);
+	const { formatDiagnostics } = await import("../extensions/config/diagnostics.ts");
+	try {
+		patchRegistry.install(MAIN_SCREEN_PREPARE_FRAME_PATCH, { active: true } as any);
+		const text = formatDiagnostics();
+		assert.match(text, /- main screen: installed \(prepareFrame\)/);
+		assert.doesNotMatch(text, /main screen do-render/);
+	} finally {
+		if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousDir;
+	}
+});

@@ -1,8 +1,7 @@
 
- Inspecting the renderer.
+ ● Inspecting the renderer.
 
 
- bash command="npm test"
- pass 832
- fail 0
+ ✓ Bash npm test
+   ↳ 2 lines returned · click to show more
 

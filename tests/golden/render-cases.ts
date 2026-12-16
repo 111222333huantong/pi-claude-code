@@ -125,12 +125,23 @@ const DIFF_LARGE = [
 	...Array.from({ length: 20 }, (_, index) => `+${index + 1}|new ${index}`),
 ].join("\n");
 
-async function bootDefaultMode(): Promise<() => Promise<void>> {
+type ToolDefinitionFor = (name: string) => any;
+
+const baseToolDefinition: ToolDefinitionFor = (name) => ({ name });
+let toolDefinitionFor: ToolDefinitionFor = baseToolDefinition;
+
+async function bootDefaultMode(
+	options: { publicRenderer?: boolean } = {},
+): Promise<() => Promise<void>> {
 	const events = new Map<string, Array<(...args: any[]) => any>>();
+	let resolver: ((name: string, next: () => any) => any) | undefined;
 	const pi = {
 		registerCommand() {},
 		registerShortcut() {},
 		registerTool() {},
+		registerToolRenderer(value: (name: string, next: () => any) => any) {
+			resolver = value;
+		},
 		on(name: string, handler: (...args: any[]) => any) {
 			const list = events.get(name) ?? [];
 			list.push(handler);
@@ -138,13 +149,23 @@ async function bootDefaultMode(): Promise<() => Promise<void>> {
 		},
 	};
 	const previousMode = config.mode;
+	const previousEnv = process.env.CCSTYLE_PUBLIC_TOOL_RENDERER;
+	// 公开路径：强制 resolver 返回 ccstyle 包装，不装旧原型补丁。
+	if (options.publicRenderer) process.env.CCSTYLE_PUBLIC_TOOL_RENDERER = "1";
 	claudeCodeStyle(pi as any, { mode: "on" });
 	const ctx = { mode: "tui", hasUI: true, ui, isIdle: () => true };
 	for (const handler of events.get("session_start") ?? []) await handler({}, ctx);
 	setMessageDisplayTheme(plainTheme as any);
+	const previousDefinition = toolDefinitionFor;
+	if (options.publicRenderer && resolver) {
+		toolDefinitionFor = (name) => resolver?.(name, () => ({ name }));
+	}
 	return async () => {
 		for (const handler of events.get("session_shutdown") ?? []) await handler({}, ctx);
 		config.mode = previousMode;
+		toolDefinitionFor = previousDefinition;
+		if (previousEnv === undefined) delete process.env.CCSTYLE_PUBLIC_TOOL_RENDERER;
+		else process.env.CCSTYLE_PUBLIC_TOOL_RENDERER = previousEnv;
 	};
 }
 
@@ -157,7 +178,7 @@ function tool(name: string, id: string, args: Record<string, unknown> = {}) {
 		id,
 		args,
 		{},
-		{ name } as any,
+		toolDefinitionFor(name),
 		ui as any,
 		GOLDEN_CWD,
 	) as any;
@@ -450,7 +471,20 @@ function addCompactCases(cases: GoldenCase[]): void {
 	);
 }
 
-export async function renderGoldenCases(): Promise<GoldenCase[]> {
+export async function renderGoldenCases(
+	options: { publicRenderer?: boolean } = {},
+): Promise<GoldenCase[]> {
+	// 生产环境无论走哪条路径都会装整套原型补丁（含分组、消息打点、compact），
+	// 夹具也要在最外层装一次，否则 compact/分组的快照与真实行为不一致。
+	const outerShutdown = await bootDefaultMode({ publicRenderer: options.publicRenderer });
+	try {
+		return await buildGoldenCases();
+	} finally {
+		await outerShutdown();
+	}
+}
+
+async function buildGoldenCases(): Promise<GoldenCase[]> {
 	initTheme("dark");
 	setToolTuiFullscreen(true);
 	// 本机 /ccstyle 设置不能漏进快照。
@@ -475,7 +509,8 @@ export async function renderGoldenCases(): Promise<GoldenCase[]> {
 	});
 
 	// --- 工具卡：状态 + 参数 + 富 diff ------------------------------------
-	const shutdown = await bootDefaultMode();
+	// 整套补丁已在最外层启动，这里不再重复安装。
+	const shutdown = async () => {};
 	try {
 		const read = succeed(
 			tool("read", "g-read", { path: "src/sample.ts", offset: 10, limit: 20 }),

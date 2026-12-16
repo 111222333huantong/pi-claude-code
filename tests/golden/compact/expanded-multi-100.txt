@@ -1,26 +1,15 @@
 
- Inspecting the renderer.
+ ● Inspecting the renderer.
 
 
  Thinking...
 
- read path="src/a.ts"
- line 1
- line 2
- line 3
- line 4
- line 5
- line 6
- line 7
- line 8
- line 9
- line 10
- ... (10 more lines,  to expand)
+ ✓ Read src/a.ts
+   ↳ Read 20 lines · click to show more
 
- bash command="npm test"
- pass 832
- fail 0
+ ✓ Bash npm test
+   ↳ 2 lines returned · click to show more
 
- grep pattern="TODO" path="src"
- src/a.ts:1:TODO
+ ✓ Grep "TODO" in src
+   ↳ 1 line returned · click to show more
 

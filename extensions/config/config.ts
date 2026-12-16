@@ -693,11 +693,13 @@ export function formatConfigStatus(source: Config = config): string {
 	].join(" · ");
 }
 
+/** 最近一次加载失败的原因（文件缺失不算）；供启动时 toast 一次，消费即清。 */
+// 必须在 `config` 之前声明：`loadConfig()` 在模块求值时就会写这里，
+// 声明在后会落进 TDZ，赋值抛错被外层 catch 吞掉，警告永远拿不到。
+let lastConfigLoadError: string | null = null;
+
 /** 进程内唯一的活动配置对象。读取直接用 `config.xxx`；写入必须走 `updateConfig`。 */
 export const config: Config = loadConfig();
-
-/** 最近一次加载失败的原因（文件缺失不算）；供启动时 toast 一次，消费即清。 */
-let lastConfigLoadError: string | null = null;
 
 /** 取出并清空加载错误；无错误返回 null。 */
 export function consumeConfigLoadError(): string | null {

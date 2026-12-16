@@ -301,17 +301,13 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 		rerenderCurrent = rerender;
 		startConfigWatch();
 
-		// git 快照：立即采一次 + 后台轮询。gitPolling 档位：
+		// git 快照：footer 先装、首屏不等 git；由轮询的立即拍做唯一一次启动采集。
+		// gitPolling 档位：
 		// - `full`（默认）：porcelain+diff 完整快照
 		// - `branch`：只读分支名，轻量进程（Windows 多 worktree 友好）
-		// - `off`：不装轮询，git 段定格在启动快照
+		// - `off`：不装轮询，启动后台采一次后定格
 		const gitMode = renderConfig.gitPolling;
 		const collect = gitMode === "branch" ? collectGitBranchOnly : collectGitStatus;
-		try {
-			git = await collect(ctx.cwd);
-		} catch {
-			// keep empty snapshot
-		}
 		stopPoller?.();
 		if (gitMode !== "off") {
 			stopPoller = startGitPoller(
@@ -331,6 +327,16 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 			);
 		} else {
 			stopPoller = null;
+			// off 仍保留启动快照，但同样不阻塞 footer 首屏。
+			void collect(ctx.cwd).then(
+				(snapshot) => {
+					git = snapshot;
+					rerender();
+				},
+				() => {
+					// keep empty snapshot
+				},
+			);
 		}
 		activePoller = stopPoller;
 

@@ -22,6 +22,7 @@ import { installDefaultMode } from "../extensions/renderer/default-mode.ts";
 import { setToolMouseTui } from "../extensions/renderer/mouse/scroll.ts";
 import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/write-execution.ts";
 import {
+	_setTranscriptClock,
 	collectTranscriptItems,
 	findChatContainer,
 	followScreenSelection,
@@ -29,6 +30,7 @@ import {
 	isTranscriptModeActive,
 	TranscriptView,
 	teardownTranscriptMode,
+	transcriptSignature,
 } from "../extensions/renderer/transcript-mode.ts";
 import { expandedLineLimit, withTranscriptScope } from "../extensions/renderer/transcript-scope.ts";
 
@@ -488,4 +490,98 @@ test("挂在对话区滚动视图上的选区不动", () => {
 	};
 	followScreenSelection(tui, 2, 10);
 	assert.equal(tui.selectionAnchor.row, 3);
+});
+
+// ---------------------------------------------------------------------------
+// 整屏缓存
+// ---------------------------------------------------------------------------
+
+test("浏览层：签名不变时纯滚动不重渲染子组件", () => {
+	let renders = 0;
+	const items = Array.from({ length: 200 }, (_, index) => ({
+		view: {
+			render: () => {
+				renders += 1;
+				return [`row-${index}`];
+			},
+		},
+		prompt: false,
+	}));
+	const view = new TranscriptView({
+		rows: () => 12,
+		items: () => items,
+		signature: () => "static",
+		theme: undefined,
+		close: () => {},
+		focused: () => true,
+	});
+	view.render(80);
+	assert.equal(renders, 200, "首次整屏构建");
+	view.handleInput("k");
+	view.render(80);
+	view.handleMouse({ type: "wheel", wheelDelta: 1 });
+	view.render(80);
+	assert.equal(renders, 200, "滚动帧只切视口");
+});
+
+test("浏览层：签名变化后重建，显示新内容", () => {
+	let version = 0;
+	const view = new TranscriptView({
+		rows: () => 12,
+		items: () => [{ view: { render: () => [`text-${version}`] }, prompt: false }],
+		signature: () => String(version),
+		theme: undefined,
+		close: () => {},
+		focused: () => true,
+	});
+	assert.match(stripAnsi(view.render(80)[0]!), /text-0/);
+	version = 1;
+	assert.match(stripAnsi(view.render(80)[0]!), /text-1/);
+});
+
+test("浏览层：滚动静默期内内容变化延后，停手后刷新", () => {
+	let clock = 1_000;
+	_setTranscriptClock(() => clock);
+	try {
+		let version = 0;
+		const view = new TranscriptView({
+			rows: () => 12,
+			items: () => [{ view: { render: () => [`text-${version}`] }, prompt: false }],
+			signature: () => String(version),
+			theme: undefined,
+			close: () => {},
+			focused: () => true,
+		});
+		assert.match(stripAnsi(view.render(80)[0]!), /text-0/);
+		view.handleInput("k");
+		clock += 100;
+		version = 1;
+		assert.match(stripAnsi(view.render(80)[0]!), /text-0/, "静默期内沿用缓存");
+		clock += 400;
+		assert.match(stripAnsi(view.render(80)[0]!), /text-1/, "停手后重建");
+	} finally {
+		_setTranscriptClock(null);
+	}
+});
+
+test("浏览层：签名跟随助手正文长度与工具展开状态变化", () => {
+	const assistant: any = new AssistantMessageComponent(
+		{ role: "assistant", timestamp: 1, content: [{ type: "text", text: "a" }] } as any,
+		true,
+	);
+	const container = new Container();
+	container.addChild(assistant);
+	const before = transcriptSignature(container);
+	assistant.updateContent(
+		{ role: "assistant", timestamp: 1, content: [{ type: "text", text: "abcdef" }] } as any,
+		true,
+	);
+	assert.notEqual(transcriptSignature(container), before);
+
+	const tool = bashTool("sig-tool", "line\n");
+	const toolContainer = new Container();
+	toolContainer.addChild(tool);
+	const toolBefore = transcriptSignature(toolContainer);
+	tool.expanded = !tool.expanded;
+	assert.notEqual(transcriptSignature(toolContainer), toolBefore);
 });

@@ -98,7 +98,8 @@ export const PATCH_BETS: readonly PatchBet[] = [
 		feature: "main-screen-do-render",
 		source: "packages/tui/src/tui-main-screen.ts",
 		depends:
-			"TuiMainScreen.applyLineResets / previousLines / previousViewportTop。" +
+			"pi ≤1.9 TuiMainScreen.applyLineResets；1.10+ prepareFrame + previousLines / " +
+			"previousHeight / previousViewportTop。" +
 			"上游 fullscreen 已 O(viewport) 化推进中，regular 主屏差分是同类优化的下一块，" +
 			"本 patch 押注的内部字段（previousLines 可变数组）若改不可变帧结构需重写",
 		since: "1.5.0",

@@ -437,6 +437,20 @@ export function isExpandedToolIoView(value: unknown): value is ExpandedToolIoVie
 	);
 }
 
+/**
+ * 工具卡当前展开体里的 IO View。
+ *
+ * 旧路径 renderResult 直接返回 view，resultRendererComponent 就是它；公开 renderer
+ * 的展开态要在外面套 Box（底色 + padding），resultRendererComponent 变成外壳，
+ * 真正的 view 只挂在渲染状态里。鼠标层统一走这里，别直接看 resultRendererComponent。
+ */
+export function resolveToolIoView(component: any): ExpandedToolIoView | null {
+	const direct = component?.resultRendererComponent;
+	if (isExpandedToolIoView(direct)) return direct;
+	const stored = component?.rendererState?.ccstyleIoView;
+	return isExpandedToolIoView(stored) ? stored : null;
+}
+
 /** Input 行着色：`key: value` 拆成 dim 键 + muted 值，其余整行 muted。 */
 function styleInputSourceLine(line: string, theme: any): string {
 	const match = line.match(/^([A-Za-z_][\w.-]*)(:\s*)(.*)$/);
@@ -643,16 +657,17 @@ export function renderExpandedToolResult(
 	// Prefer structured Input/Output when we have args or non-empty output.
 	if (inputBody.trim() || outputBody.trim()) {
 		let view: ExpandedToolIoView;
-		if (isExpandedToolIoView(lastComponent)) {
-			lastComponent.setContent(
-				inputBody,
-				outputBody,
-				isError,
-				maxOutputLines,
-				maxInputLines,
-				flushLeft,
-			);
-			view = lastComponent;
+		// 公开 renderer 的展开体会在外面套 Box，context.lastComponent 拿到的是外壳；
+		// 真正的 view 只挂在渲染状态里，复用时要把它找回来，否则每次渲染都重建。
+		const stored = context?.state?.ccstyleIoView;
+		const reusable = isExpandedToolIoView(lastComponent)
+			? lastComponent
+			: isExpandedToolIoView(stored)
+				? stored
+				: null;
+		if (reusable) {
+			reusable.setContent(inputBody, outputBody, isError, maxOutputLines, maxInputLines, flushLeft);
+			view = reusable;
 		} else {
 			view = new ExpandedToolIoView(
 				theme,

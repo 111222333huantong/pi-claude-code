@@ -6,15 +6,15 @@
 
 ## 0. 30 秒现状
 
-- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地两笔提交基于 `7128778`：`f7f26f3`（代码/测试/基准）、`d9009ad`（文档）；未 push。
-- 工作区干净。
+- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地四笔提交基于 `7128778`：`f7f26f3`（代码/测试/基准）、`d9009ad`（文档）、`331aab3`（13 测量）、本笔（heap snapshot 诊断脚本 + 证据）；未 push。
+- 工作区干净（本笔提交后）。
 - 最近全量 CI：1094 tests / 1093 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
 - 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
-- 执行顺序 13 只补了证据：`/reload`×20 的 RSS，核心 +19.3MB、仅本扩展 +90.0MB；RSS 增长不等于常驻引用，未做 heap snapshot，根因未定位，未修复。
+- 执行顺序 13 已补 RSS + heap snapshot 证据：`/reload`×20，核心 +19.3MB、仅本扩展 +70.6~90MB；快照显示每次重载遗留约 346 个 `Module`（jiti 闭包 173/次），保留链是模块图自环、未定位外部持有者；量级随 agent dir 变化（临时 dir 0.35–1.25MB/次，真实 dir 3.5MB/次）。未修代码。
 - 未做：执行顺序 12（Compact 索引与状态机测试）、14（Legacy 精简）。
-- 下一步：heap snapshot 定位 `/reload` 持有者 → 版本号/tag/publish 待用户明确批准。
+- 下一步：在真实 agent dir 下按子系统 env 开关二分（statusline / rewind / mouse / header）+ 每次重载后强制 full GC 再采样，定位 `/reload` 持有者 → 版本号/tag/publish 待用户明确批准。
 
 ## 1. 用户偏好与授权
 

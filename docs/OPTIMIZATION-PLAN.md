@@ -686,7 +686,7 @@ Item D   60–129
 
 **验收场景：** `/reload` 连续 20 次、`/resume`、`/tree`、`/fork`、`session_compact`、regular 与 fullscreen 切换、Headless Subagent。确认不重复绑定事件、不残留 Hover、不重复轮询、不继续驱动已卸载组件动画。
 
-#### 实施结果（仅测量，未修复）
+#### 实施结果（RSS + heap snapshot，未修复）
 
 `/reload`×20 的 RSS 变化，同一台机器、同一目录、120×46 终端，每个会话启动后静置 12–14 秒再开始：
 
@@ -694,13 +694,42 @@ Item D   60–129
 |---|---:|---:|---:|---:|
 | `pi --no-extensions`（核心） | 106,964 KB | 126,268 KB | +19.3 MB | 1.0 MB |
 | `pi -ne -e ./extensions/index.ts`（仅本扩展） | 150,156 KB | 240,168 KB | +90.0 MB | 4.5 MB |
+| 仅本扩展复测（每 5 次采样） | 188,352 KB | 258,944 KB | +70.6 MB | 3.5 MB |
 | 默认 5 个扩展 | 246,192 KB | 326,200 KB | +80.0 MB | 4.0 MB |
 
-结论：核心自身在重载时也有增长（约 1 MB/次）；本扩展单独加载即可复现同样量级的增长（4.5 MB/次），所以“扩展侧泄漏”成立，且不需要另外四个扩展参与。
+复测采样：188,352 → 208,392 → 226,480 → 241,468 → 258,944 KB，线性，没有收敛迹象。
 
-**但这不是定论**：RSS 增长不等于常驻引用（V8 可能只是懒回收），没有做 heap snapshot，也没有定位到具体持有者。按“先复现、再修根因”的规则，本轮到此为止，不改代码。
+**heap snapshot**（`NODE_OPTIONS=--heapsnapshot-signal=SIGUSR2`，Node 22，仅本扩展，真实 agent dir）：起始 RSS 149,696 KB，20 次后 481,696 KB；两份快照 47.7 MB / 107.4 MB。
 
-下一步（需要单独一轮）：用 `--heapsnapshot-near-heap-limit` 或 `v8.writeHeapSnapshot()` 在 0 次 / 20 次重载各取一份，按 retained size 对比 `jiti` 模块图、`patchRegistry` 槽位、Shiki 高亮器实例与 `pi.on` 监听器数量，确认持有者后再改 dispose 路径。
+- `self_size` 合计 76,121 KB → 116,822 KB（+40.7 MB）。
+- 每次重载遗留约 346 个 `object:Module`（+6,920），以及 173 组 `jiti` 闭包（`evalModule` / `import` / `esmResolve` / `require` / `resolve` / `transform` / `paths`，各 +3,460）。
+- 其他增长（KB）：`Context` +51,682、`FeedbackCell` +56,779、拼接字符串 +49,873、`Object` +46,777、`Array` +32,235、`AccessorPair` +21,474、`PropertyArray` +19,993、`JSProxy` +16,960。
+- `Module` 的一阶持有者：`Object` 7,382、`Context` 6,967、`Array` 3,999、`Module` 3,817、`JSProxy` 3,292。
+- 保留链（深度 ≤16）378 种，主流形态是 `Module ← Object ← Context ← esmResolve ← PropertyArray ← closure ← Module` 的模块图自环，16 跳内没有到达 GC 根，**无法据此定责**。
+
+**对照实验**（均为真实 TUI，20 次 `/reload`）：
+
+| 变体 | 增量 | 每次约 |
+|---|---:|---:|
+| 最小扩展（空函数，无 import） | +18.0 MB | 0.9 MB |
+| 静态 `import { codeToANSI } from "@shikijs/cli"`，不注册 handler | +18.4 MB | 0.92 MB |
+| 同上 + 一个 `pi.on` handler | +17.8 MB | 0.89 MB |
+| 本扩展 + 临时 agent dir（最小配置） | +22 MB | 1.1 MB |
+| 本扩展 + 临时 agent dir + `mode:on` | +25 MB | 1.25 MB |
+| 本扩展 + 临时 agent dir + statusline on | +7 MB | 0.35 MB |
+| 本扩展 + 临时 agent dir + 真实配置副本 | +24 MB | 1.2 MB |
+| 本扩展 + 真实 agent dir | +70.6 MB | 3.5 MB |
+
+结论：
+
+- 扩展侧增长可复现且线性，但量级强依赖 agent dir：同一份代码在临时 agent dir 只有 0.35–1.25 MB/次，在真实 agent dir 是 3.5 MB/次。
+- 加载重模块、注册 handler 本身不导致增长（0.89–0.92 MB/次，与核心同级）。
+- 快照确实显示每次重载遗留一整份模块图，但保留链是模块图自环，没有指向外部持有者；既不能判定为扩展代码缺陷，也不能判定为 pi 核心缺陷。
+- 按“先复现、再修根因”，不改 dispose 路径。
+
+诊断工具（已入库）：`scripts/analyze-heapsnapshot.ts`（快照差异）、`scripts/heap-retainers.ts`（一阶持有者）、`scripts/heap-chains.ts`（到根的保留链）。
+
+下一步：在真实 agent dir 下按子系统 env 开关二分（statusline / rewind / mouse / header），并在每次重载后强制 full GC 再采样，排除懒回收干扰；或改用 `--track-retaining-path`。
 
 未覆盖：`/resume`、`/tree`、`/fork`、regular↔fullscreen 切换、Headless Subagent 的同一套压测。
 
@@ -1047,7 +1076,7 @@ npm run coverage
 | 10 | 2.0 正式版验收（已完成） | CI 1090 测试 / 1089 通过 / 1 跳过；Golden 37；性能门禁 ok；真实终端见下方验收记录 |
 | 11 | Ctrl+O 浏览层优化（已完成） | 50k 行纯滚动 P95 3.289→0.007ms；真实终端 Ctrl+O 打开、(100%)→(91%)、esc 退出 |
 | 12 | Compact 索引与状态机 | 大会话重放和工具结束前后对照，确认实际收益 |
-| 13 | Runtime 生命周期（证据已补，未修复） | `/reload`×20 RSS：核心 +19.3MB、仅本扩展 +90.0MB；待 heap snapshot 定位持有者 |
+| 13 | Runtime 生命周期（RSS + heap snapshot 已补，未修复） | `/reload`×20 RSS：核心 +19.3MB、仅本扩展 +70.6~90MB；快照每次遗留约 346 个 `Module`（jiti 闭包 173/次），保留链为模块图自环、未定位外部持有者；量级随 agent dir 变化（临时 dir 0.35–1.25MB/次） |
 | 14 | 历史兼容代码精简 | 最低支持版本和公开路径覆盖确认后再移除 |
 
 **首个可独立交付的改动建议为 A1。** 先让公开路径的点击测试稳定失败，再修复视图识别，复验旧路径和真实终端。只处理这一条交互链，不同时重写组件、更新整批快照或删除旧 Renderer。
@@ -1064,4 +1093,4 @@ npm run coverage
 | 真实终端 · footer | 同次启动首屏即显示 `main +1714 -284`，git 段未阻塞光标区 |
 | 打包 | `npm pack --dry-run`：143 文件 / 650.9 kB；顶层 extensions 127、themes 6、assets 4、docs/CONFIG.md、两份 README、CHANGELOG、LICENSE、package.json，无 tests/scripts 泄漏 |
 
-未覆盖：Windows / macOS 真机、超大工作区 git 采集耗时。`/reload`×20 已补 RSS 证据（核心 +19.3MB、仅本扩展 +90.0MB，见 6.1 实施结果），但未定位泄漏持有者、未修复。
+未覆盖：Windows / macOS 真机、超大工作区 git 采集耗时。`/reload`×20 已补 RSS + heap snapshot 证据（核心 +19.3MB、仅本扩展 +70.6~90MB，每次遗留约 346 个 `Module`，见 6.1 实施结果），但保留链为模块图自环，未定位外部持有者、未修复。

@@ -6,13 +6,15 @@
 
 ## 0. 30 秒现状
 
-- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。HEAD `7128778 feat: support pi 1.10`，与 `origin/main` 同步。
-- 工作区未提交：`docs/OPTIMIZATION-PLAN.md` 的 01–11 全部改动（代码 + 测试 + golden + 文档），46 项。
+- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地两笔提交基于 `7128778`：`f7f26f3`（代码/测试/基准）、`d9009ad`（文档）；未 push。
+- 工作区干净。
 - 最近全量 CI：1094 tests / 1093 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
 - 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
-- 未做：C4（Compact 全局扫描，P2，需先基准）、执行顺序 12–14（Compact 索引、Runtime 生命周期、Legacy 精简，均属 2.1.0）。
-- 下一步：本地提交 → 评估 C4 → 版本号/tag/publish 待用户明确批准。
+- C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
+- 执行顺序 13 只补了证据：`/reload`×20 的 RSS，核心 +19.3MB、仅本扩展 +90.0MB；RSS 增长不等于常驻引用，未做 heap snapshot，根因未定位，未修复。
+- 未做：执行顺序 12（Compact 索引与状态机测试）、14（Legacy 精简）。
+- 下一步：heap snapshot 定位 `/reload` 持有者 → 版本号/tag/publish 待用户明确批准。
 
 ## 1. 用户偏好与授权
 

@@ -686,6 +686,24 @@ Item D   60–129
 
 **验收场景：** `/reload` 连续 20 次、`/resume`、`/tree`、`/fork`、`session_compact`、regular 与 fullscreen 切换、Headless Subagent。确认不重复绑定事件、不残留 Hover、不重复轮询、不继续驱动已卸载组件动画。
 
+#### 实施结果（仅测量，未修复）
+
+`/reload`×20 的 RSS 变化，同一台机器、同一目录、120×46 终端，每个会话启动后静置 12–14 秒再开始：
+
+| 运行 | 起始 RSS | 20 次后 | 增量 | 每次约 |
+|---|---:|---:|---:|---:|
+| `pi --no-extensions`（核心） | 106,964 KB | 126,268 KB | +19.3 MB | 1.0 MB |
+| `pi -ne -e ./extensions/index.ts`（仅本扩展） | 150,156 KB | 240,168 KB | +90.0 MB | 4.5 MB |
+| 默认 5 个扩展 | 246,192 KB | 326,200 KB | +80.0 MB | 4.0 MB |
+
+结论：核心自身在重载时也有增长（约 1 MB/次）；本扩展单独加载即可复现同样量级的增长（4.5 MB/次），所以“扩展侧泄漏”成立，且不需要另外四个扩展参与。
+
+**但这不是定论**：RSS 增长不等于常驻引用（V8 可能只是懒回收），没有做 heap snapshot，也没有定位到具体持有者。按“先复现、再修根因”的规则，本轮到此为止，不改代码。
+
+下一步（需要单独一轮）：用 `--heapsnapshot-near-heap-limit` 或 `v8.writeHeapSnapshot()` 在 0 次 / 20 次重载各取一份，按 retained size 对比 `jiti` 模块图、`patchRegistry` 槽位、Shiki 高亮器实例与 `pi.on` 监听器数量，确认持有者后再改 dispose 路径。
+
+未覆盖：`/resume`、`/tree`、`/fork`、regular↔fullscreen 切换、Headless Subagent 的同一套压测。
+
 ### 6.2 收敛 Compact 回合管理（C4）
 
 [compact-mode.ts](../extensions/renderer/compact-mode.ts) 目前 1,832 行，包含组件跟踪、回合归属、尾行挂载、活动槽位、展开面板、历史回放和收尾。源码中存在多处遍历 `trackedToolComponents` 及查找关联 Assistant 消息的逻辑，尚未量化其在真实使用中的占比。
@@ -1029,7 +1047,7 @@ npm run coverage
 | 10 | 2.0 正式版验收（已完成） | CI 1090 测试 / 1089 通过 / 1 跳过；Golden 37；性能门禁 ok；真实终端见下方验收记录 |
 | 11 | Ctrl+O 浏览层优化（已完成） | 50k 行纯滚动 P95 3.289→0.007ms；真实终端 Ctrl+O 打开、(100%)→(91%)、esc 退出 |
 | 12 | Compact 索引与状态机 | 大会话重放和工具结束前后对照，确认实际收益 |
-| 13 | Runtime 生命周期 | 连续重载、切换会话、Headless 子运行时隔离测试 |
+| 13 | Runtime 生命周期（证据已补，未修复） | `/reload`×20 RSS：核心 +19.3MB、仅本扩展 +90.0MB；待 heap snapshot 定位持有者 |
 | 14 | 历史兼容代码精简 | 最低支持版本和公开路径覆盖确认后再移除 |
 
 **首个可独立交付的改动建议为 A1。** 先让公开路径的点击测试稳定失败，再修复视图识别，复验旧路径和真实终端。只处理这一条交互链，不同时重写组件、更新整批快照或删除旧 Renderer。
@@ -1046,4 +1064,4 @@ npm run coverage
 | 真实终端 · footer | 同次启动首屏即显示 `main +1714 -284`，git 段未阻塞光标区 |
 | 打包 | `npm pack --dry-run`：143 文件 / 650.9 kB；顶层 extensions 127、themes 6、assets 4、docs/CONFIG.md、两份 README、CHANGELOG、LICENSE、package.json，无 tests/scripts 泄漏 |
 
-未覆盖：Windows / macOS 真机、超大工作区 git 采集耗时、`/reload`×20 生命周期压测（属执行顺序 13）。
+未覆盖：Windows / macOS 真机、超大工作区 git 采集耗时。`/reload`×20 已补 RSS 证据（核心 +19.3MB、仅本扩展 +90.0MB，见 6.1 实施结果），但未定位泄漏持有者、未修复。

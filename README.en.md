@@ -100,7 +100,7 @@ Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-exam
   "liveToolPreview": true,           // live bash/grep output tail
   "showStartupHeader": true,         // startup logo + tips
   "diffViewMode": "auto",            // auto / split / unified
-  "diffIndicatorMode": "bars",       // bars / signs / none
+  "diffIndicatorMode": "bars",       // bars / classic / none
   "thinkingLiveSummary": true,       // two-line collapsed + full expand
   "footerNerdIcons": "auto",         // nerd / plain / auto
   "footerContextLimit": "window"     // window / compaction / both

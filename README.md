@@ -69,7 +69,7 @@ npm install pi-claude-code
 | Claude Code UI        | 工具摘要、折叠展开、rich edit/write diff，以及`on` / `compact` / `off` 三种模式 | `/ccstyle`                                      |
 | 诊断                  | 版本、补丁链顺序、compat 漂移、footer 归属与配置路径                             | `/ccstyle diag`                                 |
 | Fullscreen mode       | 工具卡/group 单击展开与收起、预览、hover 高亮、回到底部按钮                 | `--tui-mode fullscreen`（pi 1.5 起默认） |
-| 配置面板              | `Essentials`（10 项）+ `Advanced`（点开进原分组收其余）                        | `/ccstyle`                                      |
+| 配置面板              | `Essentials`（9 项）+ `Advanced`（点开进原分组收其余）                         | `/ccstyle`                                      |
 | 上下文检查            | 查看上下文占用，并预览 System prompt、Memory、Skills、Tools definition 和消息内容 | `/context`                                      |
 | 会话回滚              | 回到最近的用户回合之前：文件恢复到回合开始前，对话可截断并回填原文编辑器 | `/rewind` |
 | 会话记录浏览          | 全屏浏览完整会话记录，工具输出全展开；对话区有可展开的 `!` 输出时把键让给 pi | `Ctrl+O`                                        |
@@ -96,7 +96,7 @@ npm install pi-claude-code
   "liveToolPreview": true,           // bash/grep 运行时实时预览
   "showStartupHeader": true,         // 启动头 logo/tips
   "diffViewMode": "auto",            // auto / split / unified
-  "diffIndicatorMode": "bars",       // bars / signs / none
+  "diffIndicatorMode": "bars",       // bars / classic / none
   "thinkingLiveSummary": true,       // 折叠两行 + 展开全文
   "footerNerdIcons": "auto",         // nerd / plain / auto
   "footerContextLimit": "window"     // window / compaction / both

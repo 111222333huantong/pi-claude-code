@@ -1,18 +1,18 @@
 # pi-claude-code 2.0 交接文档
 
-> 生成：2026-12-12。对话过长，切窗口前先读这份 + `git log --oneline -6`。
+> 生成：2026-12-12，最近更新：2026-12-16（2.0.0-rc.1 + 优化 01–11 完成）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
 > 仓库：`/home/wjr/pi-fork/pi-cc-extensions`（Pi cwd 同此）。
 > 包/仓库：`pi-claude-code`，`git@github.com:111222333huantong/pi-claude-code.git`。
 
 ## 0. 30 秒现状
 
-- 版本 1.8.0（npm latest 同样 1.8.0），CHANGELOG 在 `[Unreleased]`。
-- 已 push：`44a8a15`（公共渲染器默认 + 功能精简 + 输入性能）。
-- 本地未 push：`843fe2a`（git 探针/footer sub/sticky 标记/删 scrollStepLines）、`8164106`（/rewind）。
-- 工作区未提交：`package.json` keywords（E3）。
-- 最近全量 CI：1000 tests / 999 pass / 1 skip / 0 fail；golden 37/37。
-- 当前用户配置：`mode=on`（已从 compact 恢复）。
-- 下一步：1.9.0 收口 → A2 shadow-git + C1 配置收敛 → 2.0.0 发布。
+- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。HEAD `7128778 feat: support pi 1.10`，与 `origin/main` 同步。
+- 工作区未提交：`docs/OPTIMIZATION-PLAN.md` 的 01–11 全部改动（代码 + 测试 + golden + 文档），46 项。
+- 最近全量 CI：1094 tests / 1093 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
+- 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
+- 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
+- 未做：C4（Compact 全局扫描，P2，需先基准）、执行顺序 12–14（Compact 索引、Runtime 生命周期、Legacy 精简，均属 2.1.0）。
+- 下一步：本地提交 → 评估 C4 → 版本号/tag/publish 待用户明确批准。
 
 ## 1. 用户偏好与授权
 
@@ -47,7 +47,7 @@
 
 ### 环境
 
-- Pi 1.9.0：`/home/wjr/.pi/agent/install/releases/1.9.0/node_modules/@earendil-works/pi-coding-agent`
+- Pi 1.10.0：`/home/wjr/.pi/agent/install/releases/1.10.0/node_modules/@earendil-works/pi-coding-agent`
 - 可执行：`/home/wjr/.pi/agent/bin/pi`
 - 主配置：`~/.pi/agent/pi-cc-extensions.json`
 - 状态栏：`~/.pi/agent/statusline.json`
@@ -57,9 +57,9 @@
 
 ### 门禁
 
-- `npm run ci` = biome + tsc + node --test；当前 1000/999/1skip。
+- `npm run ci` = biome + tsc + node --test；当前 1094/1093/1skip。
 - golden 37/37；`bench:check` 通过（1.8x 容差）。
-- 测试走旧补丁路径（NODE_TEST_CONTEXT）；公共路径 golden 覆盖不全。
+- 测试默认走旧补丁路径（`NODE_TEST_CONTEXT`）；公共路径由 `tests/public-render-golden.test.ts` 逐场景对比两条路径的实时输出，`tests/public-renderer-matrix.test.ts` 覆盖宽度/展开/mode。
 
 ## 3. 已完成
 
@@ -121,6 +121,28 @@
 - E3 keywords 已加（未提交）。
 - D3 启动互操作提示 1.8.0 已有：外部 patch、write 归属、compat 漂移三条 notice。
 - D3 其余（below-editor、subagent stderr）留 2.1。
+
+### 3.8 优化计划 01–11（2.0.0-rc.2 范围）
+
+全部细节见 [`docs/OPTIMIZATION-PLAN.md`](./OPTIMIZATION-PLAN.md) 各项的“实施结果”。
+
+| 项 | 结果 |
+|---|---|
+| A1 公开路径 Show More | `resolveToolIoView()` 优先 `resultRendererComponent` |
+| A2 `/rewind` 跨回合 | 区间快照、first-touch 基线、备份、冲突分类 |
+| A3 不完整回滚 | `ctx.ui.confirm` + `isIdle` + 叶子重查 + 仅 `complete` 导航 |
+| A4 多实例覆盖 | `state.lock` 项目级文件锁，30s 陈旧回收；`loadState` 每次读盘 |
+| A5 两路径一致 | 36/36 逐字一致，4 处真缺陷 + 7 处夹具缺口 |
+| B1 覆盖写 Diff | 一次 Myers 同时出行与计数；1,500 行 421.1ms → 15.1ms |
+| B2 影子 Git 维护 | ref 删除走单次事务；reflog/gc 后台去抖；P95 104.25 → 17.81ms |
+| B3 流式调度 | catch-up 改 40ms 间隔 + 滞回；200 帧 168 → 11 次下游更新 |
+| B4 Ctrl+O 浏览层 | 签名缓存 + 视口切片；50k 行 P95 3.289 → 0.007ms |
+| B5 启动 Git | 删前置采集；full 6→3、branch 2→1 |
+| C1 主屏诊断 | 按实际挂点报告 `installed (prepareFrame)` |
+| C2 损坏配置警告 | TDZ 根因；声明前移 |
+| C3 文档漂移 | `signs`→`classic`、Essentials 10→9、样例重生成 |
+
+新增基准脚本：`bench:hot`、`bench:stream`、`bench:browse`、`bench:write-diff`、`scripts/benchmark-snapshot-capture.ts`、`scripts/compare-renderer-paths.ts`。
 
 ## 4. 关键决策
 

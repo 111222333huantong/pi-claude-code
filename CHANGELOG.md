@@ -5,11 +5,51 @@
 
 ## [Unreleased]
 
+## [2.0.0] — 未发布
+
 ### 兼容
 
 - 兼容 pi 1.10.0：regular 整页补丁改挂 `prepareFrame`（`applyLineResets` 保留为
   1.9 及更早的回退路径）；`render` 返回类型按上游 `readonly string[]` 放宽；
   codemode 代码摘要着色适配新的整行底色输出。
+- `/ccstyle diag` 的 `main screen` 行按实际挂点报告
+  `installed (prepareFrame)` 或 `installed (applyLineResets)`。
+
+### 修复
+
+- **公开 Renderer 展开态**：`show more` 点击后卡片不再收起。鼠标路径改用
+  `resolveToolIoView()`，优先读 `resultRendererComponent`，回退到渲染状态中的
+  展开视图。
+- **`/rewind` 跨回合恢复**：一次回滚覆盖所选回合到当前叶子的全部写入，按路径
+  去重并取首次触碰内容作为基线；恢复前先写入
+  `~/.pi/agent/rewind/<project>/backups/` 并保留最近 10 份，备份失败即中止。
+- **`/rewind` 不完整回滚**：快照缺失、冲突或全部跳过时不再自动截断对话；
+  执行前确认影响面，回滚前复查会话叶子，仅 `complete` 时导航。
+- **多实例快照互相覆盖**：新增项目级 `state.lock`（30 秒陈旧回收），每次
+  `loadState()` 重新读盘，并发捕获与恢复串行化。
+- **配置损坏警告丢失**：`lastConfigLoadError` 的声明早于 `config` 常量初始化，
+  警告能正常显示；配置解析失败仍回退 `mode: "on"`。
+
+### 性能
+
+- **大文件覆盖写 Diff**：折叠预览只跑一次 Myers 同时产出差异与增删计数，
+  `+/-` 行数不再二次计算；超过 15ms 或 512 处编辑时降级为
+  `old → new lines · large rewrite`。1,500 行全量覆盖 421.1ms → 15.1ms。
+- **shadow git 维护移出工具路径**：ref 删除合并为单次 `update-ref --stdin`
+  事务，`reflog expire` 与 `gc` 改为去抖 2s 的后台单飞任务（最小间隔 30s）。
+  65 回合场景第 51–65 段 P95 104.25ms → 17.81ms。
+- **流式节流**：高吞吐时改为 40ms 固定节奏 + 30 帧进入 / 10 帧退出滞回，
+  不再逐帧直通。5ms 间隔 200 帧的下游更新 168 → 11 次。
+- **`Ctrl+O` 浏览层**：新增内容签名与整屏行缓存，纯滚动只做视口切片；
+  50k 行滚动 P95 3.289ms → 0.007ms，滚动帧子组件渲染 0 次。
+- **状态栏启动**：删掉 `session_start` 里的前置 Git 采集，轮询立即拍成为唯一
+  一次启动采集；`full` 档 6 → 3 个子进程，`branch` 档 2 → 1。
+
+### 文档
+
+- 新增 [`docs/OPTIMIZATION-PLAN.md`](./docs/OPTIMIZATION-PLAN.md)：问题清单、
+  逐项基准与实施结果、验收指标。
+- `diffIndicatorMode` 枚举修正为 `bars / classic / none`；Essentials 更正为 9 项。
 
 ## [2.0.0-rc.1] — 2026-12-13
 

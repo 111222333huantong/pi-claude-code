@@ -12,7 +12,7 @@
 | `mode` | `"on"` | ✓ | `on` / `compact` / `off` 渲染模式 |
 | `excludeRenderers` | `[]` | ✓ | 走原生渲染的工具名，大小写不敏感 |
 | `diffViewMode` | `"auto"` | ✓ | `auto` / `split` / `unified` |
-| `diffIndicatorMode` | `"bars"` | ✓ | `bars` / `signs` / `none` |
+| `diffIndicatorMode` | `"bars"` | ✓ | `bars` / `classic` / `none` |
 | `diffPalette` | `"theme"` | — | `theme` 自适应或 `claude` 固定红绿 |
 | `diffSplitMinWidth` | `120` | ✓ | 并排 diff 的最小终端宽度 |
 | `editDiffCollapsedLines` | `"auto"` | ✓ | edit 折叠行数；`auto` 或 0–500 |

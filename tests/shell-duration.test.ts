@@ -7,6 +7,7 @@ import { installDefaultMode } from "../extensions/renderer/default-mode.ts";
 import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/index.ts";
 import { formatToolDuration } from "../extensions/renderer/tool/result.ts";
 import { TOOL_LOADING_INTERVAL_MS } from "../extensions/utils/tool-loading-icon.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -18,7 +19,15 @@ function toolUi() {
 }
 
 function shellTool(name: string, id: string, args: Record<string, unknown> = {}) {
-	return new ToolExecutionComponent(name, id, args, {}, undefined, toolUi(), process.cwd()) as any;
+	return new ToolExecutionComponent(
+		name,
+		id,
+		args,
+		{},
+		publicToolDefinition(name),
+		toolUi(),
+		process.cwd(),
+	) as any;
 }
 
 function render(component: any, width = 100): string[] {

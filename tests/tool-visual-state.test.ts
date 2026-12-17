@@ -17,6 +17,7 @@ import {
 	TOOL_GUTTER_WIDTH,
 	toolStatusGlyph,
 } from "../extensions/utils/tool-loading-icon.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -38,7 +39,7 @@ function makeBash(id: string, command = "npm test") {
 		id,
 		{ command },
 		{},
-		undefined,
+		publicToolDefinition("bash"),
 		ui,
 		process.cwd(),
 	) as any;

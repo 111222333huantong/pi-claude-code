@@ -13,6 +13,7 @@ import {
 	textFromResult,
 } from "../extensions/renderer/tool/result.ts";
 import { clearAllAnimations } from "../extensions/renderer/tool/tool-state.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -36,7 +37,7 @@ function startedBash(id = "bash-live", command = "npm test") {
 		id,
 		{ command },
 		{},
-		undefined,
+		publicToolDefinition("bash"),
 		ui,
 		process.cwd(),
 	) as any;
@@ -45,7 +46,15 @@ function startedBash(id = "bash-live", command = "npm test") {
 }
 
 function plainTool(name: string, id: string, args: any = {}) {
-	return new ToolExecutionComponent(name, id, args, {}, undefined, ui, process.cwd()) as any;
+	return new ToolExecutionComponent(
+		name,
+		id,
+		args,
+		{},
+		publicToolDefinition(name),
+		ui,
+		process.cwd(),
+	) as any;
 }
 
 function partial(tool: any, text: string) {
@@ -295,7 +304,7 @@ test("renderCall queued 未 start 不上臂，起跑后上臂", (t) => {
 			"pre-start",
 			{ command: "npm test" },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			countingUi,
 			process.cwd(),
 		) as any;
@@ -329,7 +338,7 @@ function streamingWrite(id: string, content: string) {
 		id,
 		{ path: "stream.ts", content },
 		{},
-		undefined,
+		publicToolDefinition("write"),
 		ui,
 		process.cwd(),
 	) as any;
@@ -372,7 +381,7 @@ test("write 预告片头 Preview… 无盲文（单盲文规矩）", () => {
 			"sw-preview",
 			{ path: "new.ts", content: "hello\n" },
 			{},
-			undefined,
+			publicToolDefinition("write"),
 			ui,
 			process.cwd(),
 		) as any;

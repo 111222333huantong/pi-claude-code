@@ -15,6 +15,7 @@ import {
 } from "../extensions/renderer/tool/codemode.ts";
 import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/index.ts";
 import { toolCallSummary } from "../extensions/renderer/tool/names.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -380,7 +381,7 @@ test("单工具卡：子调用树线与标题勾对齐", () => {
 			"cm-align",
 			{ code: "return 1" },
 			{},
-			undefined,
+			publicToolDefinition("codemode"),
 			{ theme, requestRender() {}, setStatus() {} } as any,
 			process.cwd(),
 		) as any;

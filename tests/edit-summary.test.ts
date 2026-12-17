@@ -36,6 +36,7 @@ import {
 	showMoreHintText,
 } from "../extensions/renderer/tool/names.ts";
 import { insetComponent } from "../extensions/renderer/tool/result.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -403,7 +404,7 @@ for (const mode of ["on", "compact"] as const) {
 				`summary-${mode}`,
 				{ path: "sample.txt" },
 				{},
-				createEditToolDefinition(cwd),
+				publicToolDefinition("edit", createEditToolDefinition(cwd), store),
 				{ theme, requestRender() {}, setStatus() {} } as any,
 				cwd,
 			) as any;

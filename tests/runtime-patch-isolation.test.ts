@@ -180,9 +180,7 @@ test("reload regroups the mounted transcript instead of leaving single tools", a
 
 test("headless runtimes do not replace or shut down main TUI patches", async () => {
 	const containerPrototype = Container.prototype as any;
-	const toolPrototype = ToolExecutionComponent.prototype as any;
 	const originalContainerAdd = containerPrototype.addChild;
-	const originalToolCallRenderer = toolPrototype.getCallRenderer;
 	const mainStyle = runtime();
 	const headlessStyle = runtime();
 	const theme = {
@@ -204,9 +202,7 @@ test("headless runtimes do not replace or shut down main TUI patches", async () 
 		await mainStyle.events.get("session_start")?.({}, tuiCtx);
 
 		const mainContainerAdd = containerPrototype.addChild;
-		const mainToolCallRenderer = toolPrototype.getCallRenderer;
 		assert.notEqual(mainContainerAdd, originalContainerAdd);
-		assert.notEqual(mainToolCallRenderer, originalToolCallRenderer);
 
 		claudeCodeStyleExtension(headlessStyle.pi as any, { mode: "on" });
 		await headlessStyle.events.get("session_start")?.({}, headlessCtx);
@@ -225,11 +221,9 @@ test("headless runtimes do not replace or shut down main TUI patches", async () 
 			await headlessStyle.events.get(name)?.({}, headlessCtx);
 		}
 		assert.equal(containerPrototype.addChild, mainContainerAdd);
-		assert.equal(toolPrototype.getCallRenderer, mainToolCallRenderer);
 
 		await headlessStyle.events.get("session_shutdown")?.({}, headlessCtx);
 		assert.equal(containerPrototype.addChild, mainContainerAdd);
-		assert.equal(toolPrototype.getCallRenderer, mainToolCallRenderer);
 
 		const parent = new Container() as any;
 		for (const name of ["read", "bash"]) {
@@ -251,7 +245,6 @@ test("headless runtimes do not replace or shut down main TUI patches", async () 
 		await headlessStyle.events.get("session_shutdown")?.({}, headlessCtx);
 		await mainStyle.events.get("session_shutdown")?.({}, tuiCtx);
 		containerPrototype.addChild = originalContainerAdd;
-		toolPrototype.getCallRenderer = originalToolCallRenderer;
 	}
 });
 

@@ -7,6 +7,7 @@ import { installDefaultMode } from "../extensions/renderer/default-mode.ts";
 import { collapsedHintHitbox } from "../extensions/renderer/mouse/layout.ts";
 import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/index.ts";
 import { TOOL_LOADING_INTERVAL_MS } from "../extensions/utils/tool-loading-icon.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -18,7 +19,15 @@ function toolUi() {
 }
 
 function makeTool(name: string, id: string, args: Record<string, unknown> = {}) {
-	return new ToolExecutionComponent(name, id, args, {}, undefined, toolUi(), process.cwd()) as any;
+	return new ToolExecutionComponent(
+		name,
+		id,
+		args,
+		{},
+		publicToolDefinition(name),
+		toolUi(),
+		process.cwd(),
+	) as any;
 }
 
 /** 展开卡整块带底色，空行只有 ANSI 与空格：按剥色后的内容判空。 */

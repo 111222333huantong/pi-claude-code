@@ -268,6 +268,11 @@ function renderRunningExpandedResult(toolName: string, result: any, context: any
 	if (isExpandedToolIoView(view) && SHELL_TOOL_NAMES.has(toolName)) {
 		view.setFooter(() => shellDurationText(toolName, context, true) || undefined);
 	}
+	// 运行中展开与定稿展开共用同一张卡片背景：Box 提供 1 格左内边距，
+	// 否则正文缩进比定稿态少 1 格。
+	if (SHELL_TOOL_NAMES.has(toolName)) {
+		return withExpandedCardBackground(view, theme, toolName, context, result);
+	}
 	return view;
 }
 
@@ -401,6 +406,20 @@ function renderAgentResult(
  * 公开 renderer 的 renderShell 恒为 self，Pi 的原生 contentBox 不挂载；
  * 展开态在这里用公开 Box 补回 1 格 padding + 状态底色，等价旧补丁效果。
  */
+function expandedCardSlot(toolName: string, context: any, hasResult: boolean): string {
+	if (context?.isError || context?.state?.ccstyleToolVisualState === "error")
+		return TOOL_CARD_BG_SLOT.error;
+	if (toolName === "edit" || toolName === "write") return TOOL_CARD_BG_SLOT.pending;
+	if (context?.isPartial || !hasResult) return TOOL_CARD_BG_SLOT.pending;
+	return TOOL_CARD_BG_SLOT.success;
+}
+
+/** 展开态标题行：公开路径标题不在结果 Box 内，这里补上同色整行底色。 */
+function paintExpandedTitleRow(theme: any, slot: string, row: string, width: number): string {
+	const padded = `${row}${" ".repeat(Math.max(0, width - visibleWidth(row)))}`;
+	return typeof theme?.bg === "function" ? theme.bg(slot, padded) : padded;
+}
+
 function withExpandedCardBackground(
 	component: any,
 	theme: any,
@@ -409,14 +428,7 @@ function withExpandedCardBackground(
 	result: any,
 ): any {
 	if (!component || typeof component.render !== "function") return component;
-	const status: "error" | "pending" | "success" = context?.isError
-		? "error"
-		: toolName === "edit" || toolName === "write"
-			? "pending"
-			: context?.isPartial || !result
-				? "pending"
-				: "success";
-	const slot = TOOL_CARD_BG_SLOT[status];
+	const slot = expandedCardSlot(toolName, context, Boolean(result));
 	// 公开路径没有原生 contentBox：左右各 1 格 + 尾部 1 行留白，顶部留白由
 	// renderCall 的首个空行提供，避免标题与正文之间多出一行。
 	const box = new Box(1, 0, (text: string) => theme.bg(slot, text));
@@ -431,7 +443,6 @@ export function createCcstyleTool(
 	originalTool: any,
 	writeExecutionMetadata: WriteExecutionMetadataStore,
 	toolName: string,
-	factoryOptions: { publicPath?: boolean } = {},
 ): any {
 	const label = originalTool.label || toolName;
 	const defaultTitle = label === toolName ? humanizeToolLabel(label) : label;
@@ -563,14 +574,9 @@ export function createCcstyleTool(
 						return cachedRows;
 					}
 					const viewportWidth = toolViewportWidth(width);
-					// 旧补丁把整张卡包在 Box(1,1) 里，展开态标题靠外层补 1 格；
-					// 公开路径只包结果，标题要自己保留 gutter，并在顶部补一个空行。
-					const publicExpandedCard = expanded && factoryOptions.publicPath === true;
-					const lead = expanded && !publicExpandedCard ? "" : " ";
-					const callWidth = Math.max(
-						0,
-						viewportWidth - visibleWidth(icon) - 1 - (expanded && !publicExpandedCard ? 0 : 1),
-					);
+					// 公开路径只包结果：展开态标题自己保留 gutter，并在顶部补一个空行。
+					const lead = " ";
+					const callWidth = Math.max(0, viewportWidth - visibleWidth(icon) - 2);
 					cachedWidth = width;
 					cachedIcon = icon;
 					// 三段式（fitSegmentsByPriority，本 fork P3）：正文优先，
@@ -625,12 +631,22 @@ export function createCcstyleTool(
 								? [preview.head, ...preview.rows]
 								: [preview.head, ...preview.rows.map((row) => ` ${row}`)];
 							cachedLive = `${liveCount.text}\0${streamKey}`;
-							cachedRows = [...(publicExpandedCard ? [""] : []), titleLine, ...streamRows];
+							cachedRows = [...(expanded ? [""] : []), titleLine, ...streamRows];
+							if (expanded) {
+								const slot = expandedCardSlot(toolName, context, true);
+								cachedRows = cachedRows.map((row) =>
+									paintExpandedTitleRow(theme, slot, row, width),
+								);
+							}
 							return cachedRows;
 						}
 					}
 					cachedLive = `${liveCount.text}\0${streamKey}`;
-					cachedRows = publicExpandedCard ? ["", titleLine] : [titleLine];
+					cachedRows = expanded ? ["", titleLine] : [titleLine];
+					if (expanded) {
+						const slot = expandedCardSlot(toolName, context, true);
+						cachedRows = cachedRows.map((row) => paintExpandedTitleRow(theme, slot, row, width));
+					}
 					return cachedRows;
 				},
 				invalidate() {
@@ -832,9 +848,7 @@ export function createCcstyleTool(
 				if (richResult) {
 					if (!expanded) return insetComponent(richResult);
 					const shaped = expandedBodyComponent(richResult);
-					return factoryOptions.publicPath
-						? withExpandedCardBackground(shaped, theme, toolName, context, result)
-						: shaped;
+					return withExpandedCardBackground(shaped, theme, toolName, context, result);
 				}
 			}
 
@@ -853,9 +867,7 @@ export function createCcstyleTool(
 			if (expanded) {
 				const taskResult = renderExpandedTaskResult(toolName, text, theme, Boolean(isError));
 				if (taskResult) {
-					return factoryOptions.publicPath
-						? withExpandedCardBackground(taskResult, theme, toolName, context, result)
-						: taskResult;
+					return withExpandedCardBackground(taskResult, theme, toolName, context, result);
 				}
 			}
 			const tasks = !isError && toolName === "TaskList" ? parseTaskList(text) : [];
@@ -893,9 +905,7 @@ export function createCcstyleTool(
 				// 尾部附注只能挂在 IoView 上：鼠标层按对象识别它，包一层会断掉命中。
 				// 与折叠态保持同一写法：裸值，不写 Took。
 				if (isExpandedToolIoView(view)) view.setFooter(duration || undefined);
-				return factoryOptions.publicPath
-					? withExpandedCardBackground(view, theme, toolName, context, result)
-					: view;
+				return withExpandedCardBackground(view, theme, toolName, context, result);
 			}
 			if (context?.state) context.state.ccstyleIoView = undefined;
 			// 折叠态的耗时接在摘要后、展开提示前（提示必须留在行尾供鼠标层识别）。

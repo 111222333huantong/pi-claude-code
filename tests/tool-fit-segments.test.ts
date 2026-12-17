@@ -8,6 +8,7 @@ import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/wr
 import { clearAllAnimations } from "../extensions/renderer/tool/tool-state.ts";
 import { stripAnsi } from "../extensions/utils/ansi-text.ts";
 import { fitSegmentsByPriority, truncateSegmentEnd } from "../extensions/utils/fit-segments.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -128,7 +129,7 @@ test("title degrades in three tiers: full, detail dropped, main truncated", () =
 			"p3-read",
 			{ path: "src/components/App.ts", offset: 10, limit: 50 },
 			{},
-			undefined,
+			publicToolDefinition("read"),
 			ui,
 			process.cwd(),
 		) as any;
@@ -159,7 +160,7 @@ test("running title keeps the command over the live suffix when narrow", () => {
 			"p3-bash",
 			{ command: "npm run build --workspace app" },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			ui,
 			process.cwd(),
 		) as any;

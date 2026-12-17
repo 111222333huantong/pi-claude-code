@@ -44,7 +44,6 @@ async function bootPublic(): Promise<{
 			events.set(name, list);
 		},
 	};
-	process.env.CCSTYLE_PUBLIC_TOOL_RENDERER = "1";
 	claudeCodeStyle(pi as any, { mode: "on" });
 	const ctx = { mode: "tui", hasUI: true, ui, isIdle: () => true };
 	for (const handler of events.get("session_start") ?? []) await handler({}, ctx);
@@ -53,7 +52,6 @@ async function bootPublic(): Promise<{
 		definition: (name: string) => resolver?.(name, () => ({ name })),
 		async shutdown() {
 			for (const handler of events.get("session_shutdown") ?? []) await handler({}, ctx);
-			delete process.env.CCSTYLE_PUBLIC_TOOL_RENDERER;
 		},
 	};
 }

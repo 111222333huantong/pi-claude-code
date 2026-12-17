@@ -19,6 +19,7 @@ import {
 	scheduleAnimation,
 } from "../extensions/renderer/tool/tool-state.ts";
 import { TOOL_LOADING_INTERVAL_MS } from "../extensions/utils/tool-loading-icon.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -76,7 +77,7 @@ test("pending 分组的动画 tick 自己请求渲染", async () => {
 				id,
 				{ path: `${id}.ts` },
 				{},
-				undefined,
+				publicToolDefinition("read"),
 				ui,
 				process.cwd(),
 			) as any;
@@ -114,7 +115,7 @@ test("声明期的分组卡也自己请求渲染", async () => {
 				id,
 				{ path: `${id}.ts` },
 				{},
-				undefined,
+				publicToolDefinition("read"),
 				ui,
 				process.cwd(),
 			) as any;
@@ -132,59 +133,6 @@ test("声明期的分组卡也自己请求渲染", async () => {
 	} finally {
 		clearLiveToolCalls();
 		hooks.shutdown();
-	}
-});
-
-test("pending 单工具的 paint cache 不得冻住 spinner", async () => {
-	const previousMode = config.mode;
-	const previousTui = getToolMouseTui();
-	const originalNow = Date.now;
-	let now = 0;
-	Date.now = () => now;
-	config.mode = "on";
-	const hooks = installDefaultMode(new WriteExecutionMetadataStore());
-	const { ui } = toolUi();
-	const paintedFrames: string[] = [];
-	let tool: any;
-	const { tui, state } = fakeTui(24, () => paintedFrames.push(tool.render(80).join("\n")));
-	setToolMouseTui(tui);
-	try {
-		tool = new ToolExecutionComponent(
-			"read",
-			"animated-single-tool",
-			{ path: "a.ts" },
-			{},
-			undefined,
-			ui,
-			process.cwd(),
-		) as any;
-		const restored = tool.render(80);
-		assert.equal(tool.render(80), restored, "an unstarted restored row remains cacheable");
-		await tickWait();
-		assert.equal(state.renders, 0, "未进入本回合的工具行不该自己请求渲染");
-
-		tool.markExecutionStarted();
-		const first = tool.render(80);
-		assert.match(first.join("\n"), /⠋/, "time zero should render the first spinner frame");
-
-		now = TOOL_LOADING_INTERVAL_MS;
-		await waitForRenderCount(state, 1);
-		assert.match(paintedFrames.at(-1)!, /⠙/, "the first tick must paint the next frame");
-
-		now = TOOL_LOADING_INTERVAL_MS * 2;
-		await waitForRenderCount(state, 2);
-		assert.match(paintedFrames.at(-1)!, /⠹/, "painting must renew the animation timer");
-		assert.notDeepEqual(paintedFrames[0], first.join("\n"));
-
-		tool.updateResult({ content: [{ type: "text", text: "done" }], isError: false });
-		const settled = tool.render(80);
-		assert.equal(tool.render(80), settled, "a completed tool regains settled paint caching");
-	} finally {
-		Date.now = originalNow;
-		clearAllAnimations();
-		restoreTuiSlot(previousTui);
-		hooks.shutdown();
-		config.mode = previousMode;
 	}
 });
 
@@ -211,7 +159,7 @@ test("声明期的单工具 spinner 在 markExecutionStarted 之前就开始转"
 			"streaming-tool",
 			{ path: "a.ts" },
 			{},
-			undefined,
+			publicToolDefinition("read"),
 			ui,
 			process.cwd(),
 		) as any;

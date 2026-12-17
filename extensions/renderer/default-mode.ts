@@ -1,57 +1,23 @@
 /**
- * default mode（config.mode === "on"）：Claude Code 风格工具卡渲染。
+ * default mode（config.mode === "on" / "compact"）：Claude Code 风格工具卡渲染。
  *
- * 经 ToolExecutionComponent 原型补丁接管 call/result。
- * 卡片怎么画在 tool/ccstyle-tool.ts，本文件只负责安装与所有权。
- * 生命周期对齐 compact-mode：installDefaultMode → hooks.shutdown。
+ * 渲染由公开 registerToolRenderer 解析器接管（零原型补丁）；卡片怎么画在
+ * tool/ccstyle-tool.ts，本文件只负责注册 resolver、所有权与展开背景。
  */
-import { appendFileSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { getToolExecutionPrototype } from "../compat/pi-internals.ts";
+import { config, isExcludedRenderer } from "../config/config.ts";
 import {
-	getToolExecutionPrototype,
-	toolChildren,
-	toolContentBox,
-	toolDefinitions,
-} from "../compat/pi-internals.ts";
-import { type CompactStyleMode, config, isExcludedRenderer } from "../config/config.ts";
-import { setInjectedKeyText } from "../utils/keybindings.ts";
-import {
-	COMPONENT_TOOL_RENDER_MODE,
 	GLOBAL_TOOL_RENDER_PATCH,
 	patchRegistry,
 	TOOL_EXPANDED_BACKGROUND_PATCH,
 } from "../utils/patch-keys.ts";
-import { isToolCallHovered } from "./mouse/hover.ts";
 import { createCcstyleTool } from "./tool/ccstyle-tool.ts";
 import type { WriteExecutionMetadataStore } from "./tool/diff/index.ts";
 import { getMessageDisplayTheme } from "./tool/message-display.ts";
-import { isLiveToolCall, toolCardBgSlot } from "./tool/tool-state.ts";
+import { clearAllAnimations, toolCardBgSlot } from "./tool/tool-state.ts";
 
 export { shouldRenderRichDiff } from "./tool/ccstyle-tool.ts";
-
-/** P0 spike 开关：默认关，设 1 后 bash 走公开 registerToolRenderer。 */
-export const PUBLIC_TOOL_RENDERER_ENV = "CCSTYLE_PUBLIC_TOOL_RENDERER";
-/** 排障逃生门：设 1 回退旧原型补丁。 */
-export const LEGACY_TOOL_RENDERER_ENV = "CCSTYLE_LEGACY_TOOL_RENDERER";
-/** 冒烟用：设置后把 resolver 命中写入该文件，证明真实 TUI 走了公开路径。 */
-export const PUBLIC_TOOL_RENDERER_DEBUG_ENV = "CCSTYLE_PUBLIC_TOOL_RENDERER_DEBUG";
-
-let publicToolRendererRegistered = false;
-
-/**
- * 默认走公开 renderer；以下情况回退旧原型补丁：
- * - 当前 Pi 没有 registerToolRenderer（注册提前返回，flag 为 false）
- * - CCSTYLE_LEGACY_TOOL_RENDERER=1（排障）
- * - Node test runner（既有单测仍覆盖旧路径，公开路径由 TUI 冒烟覆盖）
- * - CCSTYLE_PUBLIC_TOOL_RENDERER=1 时强制公开（单测用）
- */
-export function isPublicToolRendererTool(_toolName: string): boolean {
-	if (process.env[PUBLIC_TOOL_RENDERER_ENV] === "1") return publicToolRendererRegistered;
-	if (!publicToolRendererRegistered) return false;
-	if (process.env[LEGACY_TOOL_RENDERER_ENV] === "1") return false;
-	if (process.env.NODE_TEST_CONTEXT) return false;
-	return true;
-}
 
 /** 纯解析：resolver 与测试共用；不读 env，只按 mode / excludeRenderers 决定是否包装。 */
 export function resolveCcstyleToolRenderers(
@@ -64,7 +30,7 @@ export function resolveCcstyleToolRenderers(
 	}
 	const downstream = next();
 	const original = downstream ?? { name: toolName, label: toolName };
-	return createCcstyleTool(original, writeExecutionMetadata, toolName, { publicPath: true });
+	return createCcstyleTool(original, writeExecutionMetadata, toolName);
 }
 
 export function registerPublicToolRendererSpike(
@@ -73,19 +39,9 @@ export function registerPublicToolRendererSpike(
 ): void {
 	const register = (pi as any).registerToolRenderer;
 	if (typeof register !== "function") return;
-	publicToolRendererRegistered = true;
-	register.call(pi, (toolName: string, next: () => any) => {
-		if (!isPublicToolRendererTool(toolName)) return next();
-		const debugPath = process.env[PUBLIC_TOOL_RENDERER_DEBUG_ENV];
-		if (debugPath) {
-			try {
-				appendFileSync(debugPath, `resolver:${toolName}\n`);
-			} catch {
-				/* 冒烟日志失败不影响渲染 */
-			}
-		}
-		return resolveCcstyleToolRenderers(toolName, next, writeExecutionMetadata);
-	});
+	register.call(pi, (toolName: string, next: () => any) =>
+		resolveCcstyleToolRenderers(toolName, next, writeExecutionMetadata),
+	);
 }
 
 /** 排除名单内且自带 renderer 的工具保留原渲染；excludeRenderers 里的工具也交给原生渲染器。 */
@@ -105,47 +61,9 @@ export function preservesOriginalRenderer(
 }
 
 export type DefaultModeHooks = {
-	/** 本安装是否仍持有全局工具渲染补丁。 */
+	/** 本次安装是否仍持有 default mode 所有权。 */
 	isOwner(): boolean;
 	shutdown(): void;
-};
-
-type ToolRenderMethods = {
-	hasRendererDefinition: (...args: any[]) => boolean;
-	getRenderShell: (...args: any[]) => "default" | "self";
-	getCallRenderer: (...args: any[]) => any;
-	getResultRenderer: (...args: any[]) => any;
-};
-
-type ToolPaintHit = {
-	width: number;
-	expanded: boolean;
-	isPartial: boolean;
-	result: unknown;
-	args: unknown;
-	callHover: boolean;
-	ioHover: string | null;
-	lines: string[];
-};
-
-type GlobalToolRenderPatch = {
-	version: 2;
-	prototype: any;
-	active: boolean;
-	mode: () => CompactStyleMode;
-	wrap: (tool: any, toolName: string) => any;
-	byDefinition: WeakMap<object, Map<string, any>>;
-	byName: Map<string, any>;
-	downstream: ToolRenderMethods;
-	installed: ToolRenderMethods;
-	originalRender?: (width: number) => string[];
-	originalInvalidate?: () => void;
-	renderPaint?: (width: number) => string[];
-	invalidatePaint?: () => void;
-	paintCache?: WeakMap<object, ToolPaintHit>;
-	/** 给渲染上下文补 result；卸下时还原。 */
-	originalGetRenderContext?: (...args: any[]) => any;
-	getRenderContext?: (this: any, ...args: any[]) => any;
 };
 
 type ToolExpandedBackgroundPatch = {
@@ -155,295 +73,6 @@ type ToolExpandedBackgroundPatch = {
 	original: (...args: any[]) => void;
 	dispose: () => void;
 };
-
-function syncToolShell(component: any, shell: "default" | "self"): void {
-	const target = shell === "self" ? component.selfRenderContainer : toolContentBox(component);
-	const children = toolChildren(component);
-	if (!target || !children) return;
-	const candidates = new Set(
-		[component.contentText, toolContentBox(component), component.selfRenderContainer].filter(
-			Boolean,
-		),
-	);
-	const indexes = children
-		.map((child: any, index: number) => (candidates.has(child) ? index : -1))
-		.filter((index: number) => index >= 0);
-	const targetIndex = indexes[0];
-	// 构造期 getRenderShell 先于 Pi 挂载 shell；此处勿挂载，否则构造器会二次添加。
-	if (targetIndex === undefined) return;
-	children[targetIndex] = target;
-	for (const index of indexes.sort((left: number, right: number) => right - left)) {
-		if (index !== targetIndex) children.splice(index, 1);
-	}
-}
-
-function shouldGloballyStyleTool(component: any, patch: GlobalToolRenderPatch): boolean {
-	const definitions = toolDefinitions(component);
-	const definition = definitions.extension ?? definitions.builtIn;
-	const toolName = String(component.toolName || definition?.name || "");
-	// compact 也复用同一套 ccstyle call/result，避免折叠态工具卡回落到 Pi 原生样式。
-	const useCcstyle =
-		patch.mode() !== "off" &&
-		!isPublicToolRendererTool(toolName) &&
-		!preservesOriginalRenderer(definitions.extension, toolName, definitions.builtIn);
-	component[COMPONENT_TOOL_RENDER_MODE] = useCcstyle;
-	return useCcstyle;
-}
-
-function getGloballyStyledTool(component: any, patch: GlobalToolRenderPatch): any {
-	const definition = component.toolDefinition ?? component.builtInToolDefinition;
-	const name = String(component.toolName || definition?.name || "tool");
-	if (definition && typeof definition === "object") {
-		let byName = patch.byDefinition.get(definition);
-		if (!byName) {
-			byName = new Map();
-			patch.byDefinition.set(definition, byName);
-		}
-		let wrapped = byName.get(name);
-		if (!wrapped) {
-			wrapped = patch.wrap(definition, name);
-			byName.set(name, wrapped);
-		}
-		return wrapped;
-	}
-
-	let wrapped = patch.byName.get(name);
-	if (!wrapped) {
-		wrapped = patch.wrap({ name, label: name }, name);
-		patch.byName.set(name, wrapped);
-	}
-	return wrapped;
-}
-
-function prototypeToolRenderMethods(prototype: any): ToolRenderMethods {
-	return {
-		hasRendererDefinition: prototype.hasRendererDefinition,
-		getRenderShell: prototype.getRenderShell,
-		getCallRenderer: prototype.getCallRenderer,
-		getResultRenderer: prototype.getResultRenderer,
-	};
-}
-
-function isOwnershipAwarePatch(value: any): value is GlobalToolRenderPatch {
-	if (value?.version !== 2 || !value.installed || !value.downstream) return false;
-	return ["hasRendererDefinition", "getRenderShell", "getCallRenderer", "getResultRenderer"].every(
-		(name) =>
-			typeof value.installed[name] === "function" && typeof value.downstream[name] === "function",
-	);
-}
-
-function downstreamForGlobalToolInstall(
-	prototype: any,
-	previous: GlobalToolRenderPatch | undefined,
-): ToolRenderMethods {
-	const current = prototypeToolRenderMethods(prototype);
-	if (!previous || previous.prototype !== prototype || !isOwnershipAwarePatch(previous)) {
-		return current;
-	}
-	return {
-		hasRendererDefinition:
-			current.hasRendererDefinition === previous.installed.hasRendererDefinition
-				? previous.downstream.hasRendererDefinition
-				: current.hasRendererDefinition,
-		getRenderShell:
-			current.getRenderShell === previous.installed.getRenderShell
-				? previous.downstream.getRenderShell
-				: current.getRenderShell,
-		getCallRenderer:
-			current.getCallRenderer === previous.installed.getCallRenderer
-				? previous.downstream.getCallRenderer
-				: current.getCallRenderer,
-		getResultRenderer:
-			current.getResultRenderer === previous.installed.getResultRenderer
-				? previous.downstream.getResultRenderer
-				: current.getResultRenderer,
-	};
-}
-
-function disconnectGlobalToolRenderPatch(patch: GlobalToolRenderPatch | undefined): void {
-	if (!patch) return;
-	patch.active = false;
-	patch.byDefinition = new WeakMap();
-	patch.byName.clear();
-}
-
-function ioHoverOf(tool: any): string | null {
-	const view = tool?.resultRendererComponent;
-	if (!view || typeof view.getHoveredSection !== "function") return null;
-	return view.getHoveredSection();
-}
-
-function toolPaintMatches(hit: ToolPaintHit, tool: any, width: number): boolean {
-	return (
-		hit.width === width &&
-		hit.expanded === Boolean(tool.expanded) &&
-		hit.isPartial === Boolean(tool.isPartial) &&
-		hit.result === tool.result &&
-		hit.args === tool.args &&
-		hit.callHover === isToolCallHovered(tool.toolCallId) &&
-		hit.ioHover === ioHoverOf(tool)
-	);
-}
-
-function installGlobalToolRendering(
-	writeExecutionMetadata: WriteExecutionMetadataStore,
-): GlobalToolRenderPatch | undefined {
-	const prototype = getToolExecutionPrototype();
-	if (!prototype) return undefined;
-	const previous = patchRegistry.get<GlobalToolRenderPatch>(GLOBAL_TOOL_RENDER_PATCH);
-	const downstream = downstreamForGlobalToolInstall(prototype, previous);
-	const originalRender =
-		previous?.originalRender && prototype.render === previous.renderPaint
-			? previous.originalRender
-			: prototype.render;
-	const originalInvalidate =
-		previous?.originalInvalidate && prototype.invalidate === previous.invalidatePaint
-			? previous.originalInvalidate
-			: prototype.invalidate;
-	const originalGetRenderContext =
-		previous?.originalGetRenderContext && prototype.getRenderContext === previous.getRenderContext
-			? previous.originalGetRenderContext
-			: prototype.getRenderContext;
-	if (isOwnershipAwarePatch(previous)) disconnectGlobalToolRenderPatch(previous);
-
-	const patch: GlobalToolRenderPatch = {
-		version: 2,
-		prototype,
-		active: true,
-		mode: () => config.mode,
-		wrap: (tool: any, toolName: string) =>
-			createCcstyleTool(tool, writeExecutionMetadata, toolName),
-		byDefinition: new WeakMap(),
-		byName: new Map(),
-		downstream,
-		installed: undefined as any,
-		originalRender,
-		originalInvalidate,
-		originalGetRenderContext,
-		paintCache: new WeakMap(),
-	};
-
-	patch.installed = {
-		hasRendererDefinition: function (this: any, ...args: any[]) {
-			if (patch.active && shouldGloballyStyleTool(this, patch)) return true;
-			return patch.downstream.hasRendererDefinition.apply(this, args);
-		},
-		getRenderShell: function (this: any, ...args: any[]) {
-			if (!patch.active) return patch.downstream.getRenderShell.apply(this, args);
-			const useCcstyle = shouldGloballyStyleTool(this, patch);
-			const shell = useCcstyle
-				? this.expanded
-					? "default"
-					: "self"
-				: patch.downstream.getRenderShell.apply(this, args);
-			syncToolShell(this, shell);
-			return shell;
-		},
-		getCallRenderer: function (this: any, ...args: any[]) {
-			if (patch.active && shouldGloballyStyleTool(this, patch)) {
-				return getGloballyStyledTool(this, patch).renderCall;
-			}
-			return patch.downstream.getCallRenderer.apply(this, args);
-		},
-		getResultRenderer: function (this: any, ...args: any[]) {
-			if (patch.active && shouldGloballyStyleTool(this, patch)) {
-				return getGloballyStyledTool(this, patch).renderResult;
-			}
-			return patch.downstream.getResultRenderer.apply(this, args);
-		},
-	};
-
-	prototype.hasRendererDefinition = patch.installed.hasRendererDefinition;
-	prototype.getRenderShell = patch.installed.getRenderShell;
-	prototype.getCallRenderer = patch.installed.getCallRenderer;
-	prototype.getResultRenderer = patch.installed.getResultRenderer;
-	// 渲染上下文没有 result。ask_user_question 的标题要报问题数，只能从这里补。
-	// 同时记下 pi 注入的 keyText：工具卡上的展开提示按它显示。
-	patch.getRenderContext = function (this: any, ...args: any[]) {
-		const context = originalGetRenderContext.apply(this, args);
-		if (context && typeof context === "object") {
-			context.result = this.result;
-			setInjectedKeyText(context.keyText);
-		}
-		return context;
-	};
-	prototype.getRenderContext = patch.getRenderContext;
-	// fullscreen 滚动/选区每帧整树 render；内容未变时复用上一帧行，避免重做 diff/Box。
-	patch.renderPaint = function (this: any, width: number): string[] {
-		if (!patch.active || patch.mode() === "off") {
-			return originalRender.call(this, width);
-		}
-		const cache = patch.paintCache;
-		// A running partial tool owns a time-varying spinner. Light animation ticks
-		// request a repaint without invalidating the component, so settled-content
-		// caching must not intercept those paints. The waiting window before the
-		// tool is dispatched animates too, so it must bypass the cache as well.
-		const animatingRow =
-			this.isPartial && (this.executionStarted || isLiveToolCall(this.toolCallId));
-		const cacheable = !animatingRow;
-		const hit = cacheable ? cache?.get(this) : undefined;
-		if (hit && toolPaintMatches(hit, this, width)) return hit.lines;
-		const lines = originalRender.call(this, width);
-		if (cacheable) {
-			cache?.set(this, {
-				width,
-				expanded: Boolean(this.expanded),
-				isPartial: Boolean(this.isPartial),
-				result: this.result,
-				args: this.args,
-				callHover: isToolCallHovered(this.toolCallId),
-				ioHover: ioHoverOf(this),
-				lines,
-			});
-		} else {
-			cache?.delete(this);
-		}
-		return lines;
-	};
-	patch.invalidatePaint = function (this: any): void {
-		patch.paintCache?.delete(this);
-		originalInvalidate.call(this);
-	};
-	prototype.render = patch.renderPaint;
-	prototype.invalidate = patch.invalidatePaint;
-	patchRegistry.install(GLOBAL_TOOL_RENDER_PATCH, patch);
-	return patch;
-}
-
-function deactivateGlobalToolRendering(patch: GlobalToolRenderPatch): void {
-	if (!patch.active) return;
-	disconnectGlobalToolRenderPatch(patch);
-	const prototype = patch.prototype;
-	if (prototype.hasRendererDefinition === patch.installed.hasRendererDefinition) {
-		prototype.hasRendererDefinition = patch.downstream.hasRendererDefinition;
-	}
-	if (prototype.getRenderShell === patch.installed.getRenderShell) {
-		prototype.getRenderShell = patch.downstream.getRenderShell;
-	}
-	if (prototype.getCallRenderer === patch.installed.getCallRenderer) {
-		prototype.getCallRenderer = patch.downstream.getCallRenderer;
-	}
-	if (prototype.getResultRenderer === patch.installed.getResultRenderer) {
-		prototype.getResultRenderer = patch.downstream.getResultRenderer;
-	}
-	if (patch.renderPaint && prototype.render === patch.renderPaint && patch.originalRender) {
-		prototype.render = patch.originalRender;
-	}
-	if (
-		patch.invalidatePaint &&
-		prototype.invalidate === patch.invalidatePaint &&
-		patch.originalInvalidate
-	) {
-		prototype.invalidate = patch.originalInvalidate;
-	}
-	if (
-		patch.getRenderContext &&
-		prototype.getRenderContext === patch.getRenderContext &&
-		patch.originalGetRenderContext
-	) {
-		prototype.getRenderContext = patch.originalGetRenderContext;
-	}
-}
 
 /** 展开面板背景按工具状态取槽位；折叠行保持原生状态色。
  *  compact 下 ask_user_question 等普通工具的展开也走原生 contentBox，
@@ -490,40 +119,23 @@ export function installToolExpandedBackground(): () => void {
 	return patch.dispose;
 }
 
-/** 安装 default mode 全局工具渲染补丁（不含展开背景，见 installToolExpandedBackground）。 */
+type DefaultModeOwner = { active: boolean };
+
+/** 登记 default mode 所有权；渲染由公开 registerToolRenderer 解析器负责，不再改组件原型。 */
 export function installDefaultMode(
-	writeExecutionMetadata: WriteExecutionMetadataStore,
+	_writeExecutionMetadata: WriteExecutionMetadataStore,
 ): DefaultModeHooks {
-	// 公开 renderer 生效时不再改 ToolExecutionComponent 原型：生产路径零原型补丁。
-	// isOwner 仍返回 true，保证 session_shutdown 继续释放其它组件补丁。
-	if (isPublicToolRendererTool("")) {
-		const debugPath = process.env[PUBLIC_TOOL_RENDERER_DEBUG_ENV];
-		if (debugPath) {
-			try {
-				appendFileSync(debugPath, "prototype-patch:skipped\n");
-			} catch {
-				/* 冒烟日志失败不影响渲染 */
-			}
-		}
-		return { isOwner: () => true, shutdown() {} };
-	}
-	const globalToolRendering = installGlobalToolRendering(writeExecutionMetadata);
-	// Pi 内部接口不兼容时放弃补丁：宁可回退原生渲染，也不要半装状态。
-	if (!globalToolRendering) {
-		return {
-			isOwner: () => false,
-			shutdown() {},
-		};
-	}
+	const token: DefaultModeOwner = { active: true };
+	patchRegistry.install(GLOBAL_TOOL_RENDER_PATCH, token);
 	return {
 		isOwner() {
-			return (
-				patchRegistry.owns(GLOBAL_TOOL_RENDER_PATCH, globalToolRendering) &&
-				globalToolRendering.active
-			);
+			return patchRegistry.owns(GLOBAL_TOOL_RENDER_PATCH, token) && token.active;
 		},
 		shutdown() {
-			deactivateGlobalToolRendering(globalToolRendering);
+			token.active = false;
+			// 会话结束/热重载时停掉共享动画定时器，避免回调持有旧 session 的 context。
+			clearAllAnimations();
+			patchRegistry.dispose(GLOBAL_TOOL_RENDER_PATCH, token);
 		},
 	};
 }

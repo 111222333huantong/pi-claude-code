@@ -15,6 +15,7 @@ import {
 import { collapsedResultSummary } from "../extensions/renderer/tool/result.ts";
 import { clearAllAnimations } from "../extensions/renderer/tool/tool-state.ts";
 import { stripAnsi } from "../extensions/utils/ansi-text.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -148,7 +149,7 @@ test("quiet bash with no output converges to completed-without-output", () => {
 			"bash-quiet",
 			{ command: "cd /tmp" },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			ui,
 			process.cwd(),
 		) as any;
@@ -161,7 +162,7 @@ test("quiet bash with no output converges to completed-without-output", () => {
 			"bash-loud",
 			{ command: "npm test" },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			ui,
 			process.cwd(),
 		) as any;
@@ -187,7 +188,7 @@ test("running title keeps live count, settled title drops it", () => {
 			"bash-tier",
 			{ command: "npm test" },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			ui,
 			process.cwd(),
 		) as any;

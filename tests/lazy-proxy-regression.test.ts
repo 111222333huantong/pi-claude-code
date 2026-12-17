@@ -41,6 +41,7 @@ import { insetComponent } from "../extensions/renderer/tool/result.ts";
 import { renderSubagentNotification } from "../extensions/renderer/tool/subagent-notification.ts";
 import { patchRegistry, TOOL_HOVER_STATE_KEY } from "../extensions/utils/patch-keys.ts";
 import { createLazyProxy } from "./fixtures/lazy-tui.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 // 0.84+ 的稳定 TUI 引用会在 renderer 切换时重绑方法。插件不得捕获后回写
 // doRender/render/handleInput；regular 的工具点击改为按左键输入即时捕获内存 frame。
@@ -888,7 +889,7 @@ test("lazy-proxy tui: fullscreen compact expanded round tool hint expands in pla
 		"b1",
 		{ command: "echo" },
 		{},
-		undefined,
+		publicToolDefinition("bash"),
 		{ theme: theme(), requestRender() {} } as any,
 		process.cwd(),
 	) as any;
@@ -981,7 +982,7 @@ test("lazy-proxy tui: expanding a tool keeps every message of the same round ope
 			id,
 			{ command },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			{ theme: theme(), requestRender() {} } as any,
 			process.cwd(),
 		) as any;
@@ -1202,7 +1203,7 @@ test("lazy-proxy tui: official tool cards collapse on release", () => {
 		"official-1",
 		{},
 		{},
-		undefined,
+		publicToolDefinition("bash"),
 		toolUi,
 		process.cwd(),
 	) as any;

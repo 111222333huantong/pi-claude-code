@@ -44,6 +44,7 @@ import {
 	MAX_WRITE_METADATA_ENTRIES,
 } from "../extensions/renderer/tool/diff/write-execution.ts";
 import { insetComponent } from "../extensions/renderer/tool/result.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 const theme = {
 	fg(_color: string, text: string) {
@@ -722,7 +723,7 @@ test("default-mode write collapsed uses title stats and created hint", () => {
 			"w-default",
 			{ path: "out.ts", content: "hi\n" },
 			{},
-			undefined,
+			publicToolDefinition("write", undefined, store),
 			{ theme, requestRender() {}, setStatus() {} } as any,
 			process.cwd(),
 		) as any;
@@ -773,7 +774,7 @@ test("default-mode 中断的工具结果收敛为 dim 的 Operation aborted", ()
 			"g-abort",
 			{ agent_id: "5d44e2c1-f01c-406" },
 			{},
-			undefined,
+			publicToolDefinition("get_subagent_result"),
 			{ theme, requestRender() {}, setStatus() {} } as any,
 			process.cwd(),
 		) as any;
@@ -789,7 +790,7 @@ test("default-mode 中断的工具结果收敛为 dim 的 Operation aborted", ()
 			"g-failed",
 			{ path: "a.ts" },
 			{},
-			undefined,
+			publicToolDefinition("read"),
 			{ theme, requestRender() {}, setStatus() {} } as any,
 			process.cwd(),
 		) as any;

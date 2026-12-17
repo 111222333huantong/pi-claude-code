@@ -66,6 +66,7 @@ import {
 } from "../extensions/renderer/tool/tool-state.ts";
 import { refreshMountedTranscript } from "../extensions/renderer/transcript-refresh.ts";
 import { solidPngBase64 } from "./helpers/png.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -89,7 +90,15 @@ const BUILT_IN_TOOL_DEFINITIONS: Record<string, (cwd: string) => any> = {
 function tool(name: string, id: string, args: any = {}) {
 	const cwd = process.cwd();
 	const definition = BUILT_IN_TOOL_DEFINITIONS[name]?.(cwd) ?? { name };
-	return new ToolExecutionComponent(name, id, args, {}, definition, ui, cwd) as any;
+	return new ToolExecutionComponent(
+		name,
+		id,
+		args,
+		{},
+		publicToolDefinition(name, definition),
+		ui,
+		cwd,
+	) as any;
 }
 
 const renderText = (component: any, width = 120): string[] =>
@@ -756,7 +765,7 @@ test("consecutive tool-call messages accumulate into one round until the next vi
 		bash.updateResult({ content: [{ type: "text", text: longOutput }], isError: false });
 		const afterTool = renderText(assistant1);
 		assert.ok(
-			afterTool.some((line) => line.includes("↳") && line.includes("$ one")),
+			afterTool.some((line) => line.includes("↳") && line.includes("Bash one")),
 			`组件后到应补进槽位: ${afterTool.join(" | ")}`,
 		);
 		bash.setExpanded(true);
@@ -778,7 +787,7 @@ test("consecutive tool-call messages accumulate into one round until the next vi
 		assert.equal(bash.expanded, false, "global expansion cannot recursively expand round children");
 		assert.equal(edit.expanded, false, "edit/write keep independent expansion state");
 		const cardLines = assistant1.render(80);
-		assert.match(renderText(assistant1).join("\n"), /495 earlier lines/);
+		assert.match(renderText(assistant1).join("\n"), /500 lines returned/);
 		assert.ok(cardLines.length < 30, "collapsed children cap long output inside the round card");
 		assert.equal(cardLines[0]?.trim(), "", "expanded round keeps a leading blank row");
 		assert.ok(
@@ -1456,7 +1465,7 @@ test("compact 尾行：展开的活回合不随新工具推到容器末尾，摘
 		const grepIdx = chat.children.indexOf(grep);
 		assert.ok(tailIdx >= 0, "尾行仍在容器里");
 		assert.ok(tailIdx > grepIdx, `摘要行钉在回合末位 (tail=${tailIdx}, grep=${grepIdx})`);
-		assert.match(renderText(tail).join("\n"), /grep \/x\//, "新工具并入同一回合面板");
+		assert.match(renderText(tail).join("\n"), /Grep "x"/, "新工具并入同一回合面板");
 	} finally {
 		setToolMouseTui(null);
 		restore();
@@ -2379,7 +2388,7 @@ test("compact 展开卡：thinking 二次展开只多 1 行内卡 padding，工�
 			"thinking 二次展开只应多出内卡 1 行 padding",
 		);
 		// 内卡下 padding 之外，还要再留 1 行外卡空行，别贴着工具卡。
-		const toolRow = plain(expanded).findIndex((line) => line.includes("$ one"));
+		const toolRow = plain(expanded).findIndex((line) => line.includes("Bash one"));
 		assert.ok(toolRow > 0, `缺少工具卡行: ${plain(expanded).join("\n")}`);
 		const bgOf = (line: string) =>
 			[...new Set(line.match(/48;2;\d+;\d+;\d+/g) ?? [])].sort().join(",");
@@ -2857,11 +2866,17 @@ test("compact 折叠态工具卡复用 ccstyle 默认样式", () => {
 		assert.match(text, /2 lines returned/, `compact 工具卡应复用 ccstyle 摘要: ${text}`);
 		assert.doesNotMatch(text, /Took /, `不应回落到原生输出: ${text}`);
 
-		// excludeRenderers 仍然强制原生，不受这次放宽影响。
+		// excludeRenderers 由构造时的 resolver 决定：排除后新建的工具回原生渲染。
 		config.excludeRenderers = ["bash"];
-		bash.invalidate?.();
-		const nativeText = renderText(anchor).join("\n");
-		assert.doesNotMatch(nativeText, /2 lines returned/, `排除名单内应保留原生: ${nativeText}`);
+		const excluded = tool("bash", "b2", { command: "rg -n renderRound" });
+		excluded.updateResult({
+			content: [{ type: "text", text: "line one\nline two" }],
+			isError: false,
+		});
+		// compact 下独立工具行不渲染，直接看 resolver 给的定义：
+		// 排除后拿到原生定义，未排除拿到 ccstyle 包装（renderShell=self）。
+		assert.equal(bash.toolDefinition?.renderShell, "self", "未排除应拿 ccstyle 定义");
+		assert.notEqual(excluded.toolDefinition?.renderShell, "self", "排除名单内应拿原生定义");
 		config.excludeRenderers = [...previousExclude];
 	} finally {
 		config.excludeRenderers = previousExclude;
@@ -3074,7 +3089,7 @@ test("compact：流式消息里冒出外层调用也封口，ask 之后的计数
 
 		// 段三的摘要收在 ask 之上，计数只有它自己那一次 bash。
 		lines = renderText(chat);
-		const askAt = lines.findIndex((line) => /ask_user_question/.test(line));
+		const askAt = lines.findIndex((line) => /Ask User Question/.test(line));
 		const summaries = lines
 			.map((line, index) => ({ line, index }))
 			.filter(({ line }) => /(?:Ran for|Running\.\.\.)/.test(line));
@@ -3101,7 +3116,7 @@ test("compact：流式消息里冒出外层调用也封口，ask 之后的计数
 		await waitTickFold();
 
 		lines = renderText(chat);
-		const afterAskAt = lines.findIndex((line) => /ask_user_question/.test(line));
+		const afterAskAt = lines.findIndex((line) => /Ask User Question/.test(line));
 		const settled = lines
 			.map((line, index) => ({ line, index }))
 			.filter(({ line }) => /Ran for/.test(line));
@@ -3164,7 +3179,7 @@ test("compact：同一条消息里 ask 排在其它工具之前，摘要仍在 a
 
 		const lines = renderText(chat);
 		const summaryAt = lines.findIndex((line) => /Ran for .*read×1/.test(line));
-		const askAt = lines.findIndex((line) => /ask_user_question/.test(line));
+		const askAt = lines.findIndex((line) => /Ask User Question/.test(line));
 		assert.ok(summaryAt >= 0, `摘要应渲染: ${lines.join(" | ")}`);
 		assert.ok(askAt > summaryAt, `摘要行应在 ask 之上: ${lines.join(" | ")}`);
 	} finally {

@@ -2,14 +2,8 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import test from "node:test";
 
-import {
-	initTheme,
-	type ToolDefinition,
-	ToolExecutionComponent,
-} from "@earendil-works/pi-coding-agent";
+import { initTheme, ToolExecutionComponent } from "@earendil-works/pi-coding-agent";
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
-
-type AnyToolDefinition = ToolDefinition<any, any, any>;
 
 import {
 	config,
@@ -25,6 +19,7 @@ import claudeCodeStyleExtension, {
 	preservesOriginalRenderer,
 } from "../extensions/renderer/index.ts";
 import { WriteExecutionMetadataStore } from "../extensions/renderer/tool/diff/index.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -58,7 +53,7 @@ for (const mode of ["on", "compact"] as const) {
 					`${mode}-${name}`,
 					{},
 					{},
-					renderers as unknown as AnyToolDefinition,
+					publicToolDefinition(name, renderers),
 					ui as any,
 					process.cwd(),
 				);
@@ -132,7 +127,7 @@ for (const kind of ["prototype", "non-enumerable"] as const) {
 				"preserve-methods",
 				{},
 				{},
-				renderers,
+				publicToolDefinition("custom_lookup", renderers),
 				ui as any,
 				process.cwd(),
 			) as any;
@@ -206,10 +201,11 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 		},
 	};
 	claudeCodeStyleExtension(pi as any, { mode: "on" });
+	// 公开 renderer 的展开底色来自 Pi 全局 dark 主题（不再是 ui.theme 桩）。
 	const CARD_BG_ANSI: Record<string, string> = {
-		toolPendingBg: "\x1b[48;2;40;40;40m",
-		toolSuccessBg: "\x1b[48;2;15;42;36m",
-		toolErrorBg: "\x1b[48;2;38;20;24m",
+		toolPendingBg: "\x1b[48;2;52;56;58m",
+		toolSuccessBg: "\x1b[48;2;37;65;49m",
+		toolErrorBg: "\x1b[48;2;91;40;42m",
 	};
 	const cardBgAnsi = (slot: string) => CARD_BG_ANSI[slot] ?? "\x1b[48;2;90;90;90m";
 	const ui = {
@@ -231,7 +227,7 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 			"native-card",
 			{ command },
 			{},
-			undefined,
+			publicToolDefinition("bash"),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -276,12 +272,14 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 			"collapsed output uses 80% of the viewport",
 		);
 		component.setExpanded(true);
-		assert.equal(component.children.includes(component.contentBox), true);
-		assert.equal(component.children.includes(component.selfRenderContainer), false);
+		// 公开 renderer（renderShell=self）的展开内容在 selfRenderContainer 内，
+		// 不再走 Pi 的原生 contentBox。
+		assert.equal(component.children.includes(component.selfRenderContainer), true);
+		assert.equal(component.children.includes(component.contentBox), false);
 
 		// /reload can leave the previous module's result component attached briefly.
 		// A structurally compatible stale view must be replaced, not reused.
-		component.resultRendererComponent = {
+		const staleResult = {
 			getInputBody: () => "legacy input",
 			getOutputBody: () => "legacy output",
 			setHoveredSection() {},
@@ -289,8 +287,17 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 			render: () => ["legacy full-width body"],
 			invalidate() {},
 		};
+		component.resultRendererComponent = staleResult;
 		component.invalidate();
-		assert.ok(component.resultRendererComponent instanceof ExpandedToolIoView);
+		assert.notEqual(
+			component.resultRendererComponent,
+			staleResult,
+			"a structurally compatible stale result component must be replaced, not reused",
+		);
+		assert.ok(component.resultRendererComponent);
+		const refreshed = component.render(100).join("\n");
+		assert.match(refreshed, /first line/, "stale result is replaced by real output");
+		assert.doesNotMatch(refreshed, /legacy full-width body/);
 
 		const cardLines = component.render(60);
 		// 成功的工具展开后整卡用成功底色。
@@ -344,7 +351,7 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 			"path-summary",
 			{ path: longPath },
 			{},
-			undefined,
+			publicToolDefinition("read"),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -363,7 +370,7 @@ test("expanded ccstyle tools use Pi's native background card", async () => {
 			"inset-edit-marker",
 			{ path: "sample.ts" },
 			{},
-			undefined,
+			publicToolDefinition("edit"),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -422,7 +429,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 				`${name}-id`,
 				{},
 				{},
-				{ name } as unknown as AnyToolDefinition,
+				publicToolDefinition(name, { name }),
 				ui as any,
 				process.cwd(),
 			) as any;
@@ -453,7 +460,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 			"agent-result-id",
 			{ agent_id: "agent-123" },
 			{},
-			{ name: "get_subagent_result" } as unknown as AnyToolDefinition,
+			publicToolDefinition("get_subagent_result", { name: "get_subagent_result" }),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -483,7 +490,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 				`${name}-summary`,
 				args,
 				{},
-				{ name } as unknown as AnyToolDefinition,
+				publicToolDefinition(name, { name }),
 				ui as any,
 				process.cwd(),
 			) as any;
@@ -501,7 +508,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 			"task-list-result",
 			{},
 			{},
-			{ name: "TaskList" } as unknown as AnyToolDefinition,
+			publicToolDefinition("TaskList", { name: "TaskList" }),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -529,7 +536,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 			"task-create-result",
 			{ subject: "Fix tests" },
 			{},
-			{ name: "TaskCreate" } as unknown as AnyToolDefinition,
+			publicToolDefinition("TaskCreate", { name: "TaskCreate" }),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -551,7 +558,7 @@ test("MCP detection, titles, details, and custom tools use the global wrapper", 
 			"duplicate",
 			{},
 			{},
-			{ name: "custom" } as unknown as AnyToolDefinition,
+			publicToolDefinition("custom", { name: "custom" }),
 			ui as any,
 			process.cwd(),
 		) as any;
@@ -648,13 +655,13 @@ test("Agent uses the ccstyle renderer under ccstyle", async () => {
 		renderShell: "default",
 		renderCall: () => new Text("agent dedicated call", 0, 0),
 		renderResult: () => new Text("agent dedicated result", 0, 0),
-	} as unknown as AnyToolDefinition;
+	};
 	const component = new ToolExecutionComponent(
 		"Agent",
 		"agent-renderer",
 		{ description: "review changes", subagent_type: "explorer" },
 		{},
-		definition,
+		publicToolDefinition("Agent", definition),
 		ui as any,
 		process.cwd(),
 	) as any;
@@ -682,7 +689,7 @@ for (const [status, label] of [
 				`agent-stats-${status}`,
 				{ description: "review changes", subagent_type: "explorer" },
 				{},
-				undefined,
+				publicToolDefinition("Agent"),
 				ui as any,
 				process.cwd(),
 			);
@@ -710,131 +717,3 @@ for (const [status, label] of [
 		}
 	});
 }
-
-test("global renderer reload chains external wrappers and shutdown restores them", async () => {
-	const prototype = ToolExecutionComponent.prototype as any;
-	const methodNames = [
-		"hasRendererDefinition",
-		"getRenderShell",
-		"getCallRenderer",
-		"getResultRenderer",
-	] as const;
-	const originals = Object.fromEntries(
-		methodNames.map((name) => [name, prototype[name]]),
-	) as Record<string, Function>;
-	const firstEvents = new Map<string, Function>();
-	const secondEvents = new Map<string, Function>();
-	const makePi = (events: Map<string, Function>) => ({
-		registerCommand() {},
-		registerShortcut() {},
-		on(name: string, handler: Function) {
-			events.set(name, handler);
-		},
-	});
-	const ctx = {
-		mode: "tui",
-		hasUI: true,
-		ui: { theme: {}, setStatus() {}, requestRender() {} },
-	} as any;
-
-	try {
-		claudeCodeStyleExtension(makePi(firstEvents) as any);
-		await firstEvents.get("session_start")?.({}, ctx);
-		const firstPatch = (globalThis as any)[Symbol.for("pi.ccstyle.global-tool-render-patch")];
-		const externalCalls = Object.fromEntries(methodNames.map((name) => [name, 0])) as Record<
-			string,
-			number
-		>;
-		const external = {} as Record<string, Function>;
-		for (const name of methodNames) {
-			const downstream = prototype[name];
-			external[name] = function (this: any, ...args: any[]) {
-				externalCalls[name]++;
-				return downstream.apply(this, args);
-			};
-			prototype[name] = external[name];
-		}
-
-		claudeCodeStyleExtension(makePi(secondEvents) as any, { excludeRenderers: ["custom"] });
-		await secondEvents.get("session_start")?.({}, ctx);
-		assert.equal(firstPatch.active, false);
-		for (const name of methodNames) assert.notEqual(prototype[name], external[name]);
-
-		const renderCall = () => new Text("call", 0, 0);
-		const renderResult = () => new Text("result", 0, 0);
-		const receiver = {
-			toolName: "custom",
-			toolDefinition: { name: "custom", renderShell: "default", renderCall, renderResult },
-			builtInToolDefinition: undefined,
-			children: [],
-		};
-		assert.equal(prototype.hasRendererDefinition.call(receiver), true);
-		assert.equal(prototype.getRenderShell.call(receiver), "default");
-		assert.equal(prototype.getCallRenderer.call(receiver), renderCall);
-		assert.equal(prototype.getResultRenderer.call(receiver), renderResult);
-		for (const name of methodNames)
-			assert.equal(externalCalls[name], 1, `${name} chains the external wrapper`);
-
-		const secondOwned = Object.fromEntries(methodNames.map((name) => [name, prototype[name]]));
-		await firstEvents.get("session_shutdown")?.({}, ctx);
-		for (const name of methodNames) {
-			assert.equal(prototype[name], secondOwned[name], `stale shutdown keeps ${name}`);
-		}
-
-		await secondEvents.get("session_shutdown")?.({}, ctx);
-		for (const name of methodNames) {
-			assert.equal(prototype[name], external[name], `shutdown restores ${name}'s downstream`);
-		}
-	} finally {
-		await firstEvents.get("session_shutdown")?.({}, ctx);
-		await secondEvents.get("session_shutdown")?.({}, ctx);
-		for (const name of methodNames) prototype[name] = originals[name];
-		delete (globalThis as any)[Symbol.for("pi.ccstyle.global-tool-render-patch")];
-	}
-});
-
-test("global renderer shutdown does not overwrite wrappers installed later", async () => {
-	const prototype = ToolExecutionComponent.prototype as any;
-	const methodNames = [
-		"hasRendererDefinition",
-		"getRenderShell",
-		"getCallRenderer",
-		"getResultRenderer",
-	] as const;
-	const originals = Object.fromEntries(
-		methodNames.map((name) => [name, prototype[name]]),
-	) as Record<string, Function>;
-	const events = new Map<string, Function>();
-	const ctx = {
-		mode: "tui",
-		hasUI: true,
-		ui: { theme: {}, setStatus() {}, requestRender() {} },
-	} as any;
-	try {
-		claudeCodeStyleExtension({
-			registerCommand() {},
-			registerShortcut() {},
-			on(name: string, handler: Function) {
-				events.set(name, handler);
-			},
-		} as any);
-		await events.get("session_start")?.({}, ctx);
-		const later = {} as Record<string, Function>;
-		for (const name of methodNames) {
-			const downstream = prototype[name];
-			later[name] = function (this: any, ...args: any[]) {
-				return downstream.apply(this, args);
-			};
-			prototype[name] = later[name];
-		}
-
-		await events.get("session_shutdown")?.({}, ctx);
-		for (const name of methodNames) {
-			assert.equal(prototype[name], later[name], `shutdown preserves later ${name}`);
-		}
-	} finally {
-		await events.get("session_shutdown")?.({}, ctx);
-		for (const name of methodNames) prototype[name] = originals[name];
-		delete (globalThis as any)[Symbol.for("pi.ccstyle.global-tool-render-patch")];
-	}
-});

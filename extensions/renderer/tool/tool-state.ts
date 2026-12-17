@@ -51,8 +51,11 @@ export function scheduleAnimation(
 			let lightFrames = false;
 			for (const ctx of contexts) {
 				ctx.state.ccstyleAnimationScheduled = false;
-				if (ctx.state.ccstyleAnimationLight && canRequestRender) lightFrames = true;
-				else ctx.invalidate?.();
+				// light 但没有 TUI 可请求渲染时不能退回 invalidate：
+				// invalidate 会触发 render，render 又调 scheduleAnimation，形成死循环。
+				if (ctx.state.ccstyleAnimationLight) {
+					if (canRequestRender) lightFrames = true;
+				} else ctx.invalidate?.();
 			}
 			if (lightFrames) tui.requestRender();
 		}, options.intervalMs ?? TOOL_LOADING_INTERVAL_MS);

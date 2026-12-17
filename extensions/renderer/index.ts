@@ -172,7 +172,7 @@ export default function (
 	// 可选 override：集成测试不依赖用户全局配置。
 	if (configOverride) setConfig(normalizeConfig({ ...config, ...configOverride }));
 	const writeExecutionMetadata = new WriteExecutionMetadataStore();
-	// P0 spike：默认由 env 关闭；开启后 bash 走公开 renderer，原型补丁对其让位。
+	// 公开 registerToolRenderer 解析器：mode=off / excludeRenderers 时让位原生渲染。
 	registerPublicToolRendererSpike(pi, writeExecutionMetadata);
 	const mouseOwner = {};
 	let installation:

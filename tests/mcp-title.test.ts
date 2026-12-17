@@ -9,6 +9,7 @@ import {
 } from "../extensions/renderer/tool/grouping.ts";
 import { isMcpToolDefinition, mcpToolTitle } from "../extensions/renderer/tool/mcp-title.ts";
 import { renderToolSummary } from "../extensions/renderer/tool/names.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -85,7 +86,7 @@ function makeTool(definition: any, id: string, args: any, ui: any) {
 		id,
 		args,
 		{},
-		definition as any,
+		publicToolDefinition(definition.name, definition),
 		ui,
 		process.cwd(),
 	) as any;

@@ -16,6 +16,7 @@ import {
 	installToolGrouping,
 	type ToolGroupComponent,
 } from "../extensions/renderer/tool/grouping.ts";
+import { publicToolDefinition } from "./helpers/public-tool.ts";
 
 initTheme("dark");
 
@@ -161,7 +162,7 @@ test("单工具卡：标题带问题数，结果是问答树", () => {
 			"ask-1",
 			{ questions },
 			{},
-			undefined,
+			publicToolDefinition("ask_user_question"),
 			toolUi(),
 			process.cwd(),
 		) as any;
@@ -197,7 +198,7 @@ test("等待中的问题折叠时清掉展开视图，回答完成后仍是问�
 			"ask-wait",
 			{ questions },
 			{},
-			undefined,
+			publicToolDefinition("ask_user_question"),
 			toolUi(),
 			process.cwd(),
 		) as any;
@@ -254,7 +255,7 @@ test("分组折叠行报问题指向回答", () => {
 				id,
 				{ questions },
 				{},
-				undefined,
+				publicToolDefinition("ask_user_question"),
 				toolUi(),
 				process.cwd(),
 			) as any;

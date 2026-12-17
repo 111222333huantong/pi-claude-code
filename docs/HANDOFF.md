@@ -1,20 +1,20 @@
 # pi-claude-code 2.0 交接文档
 
-> 生成：2026-12-12，最近更新：2026-12-17（2.0.0-rc.1 + 优化 01–11 完成 + P0 安全网 + `/reload` 泄漏归因）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
+> 生成：2026-12-12，最近更新：2026-12-17（2.0.0 发布：优化 01–11、P0 安全网、`/reload` 泄漏修复、P2 单渲染路径、P3 compact 拆分、P4 验收）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
 > 仓库：`/home/wjr/pi-fork/pi-cc-extensions`（Pi cwd 同此）。
 > 包/仓库：`pi-claude-code`，`git@github.com:111222333huantong/pi-claude-code.git`。
 
 ## 0. 30 秒现状
 
-- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地提交基于 `7128778`：`f7f26f3`、`d9009ad`、`331aab3`、`1af9cbc`（heap snapshot 诊断）、`aa8c13a`（P0 回合状态机矩阵）、本笔（`/reload` 泄漏修复 + 泄漏探针）；未 push。
-- 工作区干净（本笔提交后）。
-- 最近全量 CI：1101 tests / 1100 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
+- 版本 `2.0.0`（已打 tag `v2.0.0`，npm latest 2.0.0）。本地提交基于 `7128778`，全部基于 `main`；P2 单渲染路径（`59a9a60`）、P3 compact 拆分（`3426628` → `2f26488`）、P4 验收（`936cb9a`）均已完成。
+- 工作区干净。
+- 最近全量 CI：1058 tests / 1057 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过；`npm pack` 149 文件 / 653.1 kB。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
-- 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
+- 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收；`docs/REFACTOR-PLAN.md` 的 P0、P2、P3、P4（P1 Runtime 所有权层推迟到 2.1.0）。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
-- 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。真实配置（4 个包 + `model-menu.js`）复测 2.07 MB/次：约 1.8 MB 来自 `pi-freeflow` 持有旧 `ExtensionRunner`（`pi-freeflow` + 最小探针 0.806，+本扩展 1.826），`model-menu.js` 只占约 0.1 MB（单独环境 1.164 → 清理后 0.169 才显著）。两项均为外部扩展，本扩展侧已无可修项。
-- 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、14（Legacy 精简）。
-- 下一步：P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 86 处 `pi.on` + 34 处 timer，`session_shutdown(reason="reload")` 统一释放）→ P2 单渲染路径 → P3 compact 状态层拆分 → P4 验收；版本号/tag/publish 待用户明确批准。
+- 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。
+- 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、P1 Runtime owner 层（推迟 2.1.0）；执行顺序 14 已由 P2 完成。
+- 下一步：2.1.0 时再评估 P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 86 处 `pi.on` + 34 处 timer）。
 
 ## 1. 用户偏好与授权
 

@@ -53,6 +53,16 @@ import {
 	compactLiveSlot,
 } from "./compact-live.ts";
 import {
+	hasTrailingThinking,
+	isOuterToolRow as isOuterToolRowFn,
+	isRunningTool,
+	isUsableTimestamp,
+	roundHasSummaryContent as roundHasSummaryContentFn,
+	roundMemberMatcher as roundMemberMatcherFn,
+	roundMessages as roundMessagesFn,
+	roundToolCallIds as roundToolCallIdsFn,
+} from "./compact-round-state.ts";
+import {
 	COMPACT_ROUND_TAIL_KEY,
 	capturePanelViewport,
 	clearHoveredCompactAssistant,
@@ -193,6 +203,15 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		}
 	};
 
+	const roundMessages = (round: CompactRound): any[] => roundMessagesFn(round);
+	const roundToolCallIds = (round: CompactRound): Set<string> => roundToolCallIdsFn(round);
+	const roundHasSummaryContent = (round: CompactRound): boolean =>
+		roundHasSummaryContentFn(round, OUTER_TOOLS);
+	const isOuterToolRow = (ids: Set<string>, value: any): boolean =>
+		isOuterToolRowFn(ids, value, OUTER_TOOLS);
+	const roundMemberMatcher = (round: CompactRound): ((value: any) => boolean) =>
+		roundMemberMatcherFn(round);
+
 	type CompactRound = {
 		anchor: any;
 		messages: Map<any, any>;
@@ -325,13 +344,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		round.settleUntil = undefined;
 		pendingFoldRounds.delete(round);
 	};
-
-	/** 供采纳为回合边界的 timestamp：必须是看起来像 epoch 毫秒的数（桩数据/秒级会被拒）。 */
-	const isUsableTimestamp = (value: unknown): value is number =>
-		typeof value === "number" &&
-		Number.isFinite(value) &&
-		value >= 1_600_000_000_000 &&
-		value <= Date.now() + 60_000;
 
 	/** 结束回合活动态；不做任何重绘。更晚的消息 timestamp 用来保住回放时长；
 	 * 同一条消息的 timestamp 不动，活回合改用本进程挂钟，避免把历史 timestamp 收到「现在」。
@@ -470,21 +482,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 	};
 	setCompactRoundToolExpansion({ markUserExpanded: markRoundToolUserExpanded });
 
-	const roundMessages = (round: CompactRound): any[] => [
-		...round.messages.values(),
-		...round.detachedMessages,
-	];
-
-	const roundToolCallIds = (round: CompactRound): Set<string> => {
-		const ids = new Set<string>();
-		for (const message of roundMessages(round)) {
-			for (const item of Array.isArray(message?.content) ? message.content : []) {
-				if (item?.type === "toolCall" && typeof item.id === "string") ids.add(item.id);
-			}
-		}
-		return ids;
-	};
-
 	/**
 	 * 回合还有活干：成员消息仍在流式，或本回合的工具还没拿到最终结果。
 	 * 收尾要么按事实等活干完，要么摘要行就会把仍在跑的工具报成 Ran for。
@@ -505,26 +502,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			// 组件已挂上、还没 markExecutionStarted：声明期 id 仍在等派发。
 			if (!sessionIdle() && isLiveToolCall(id) && (!tool.result || tool.isPartial === true)) {
 				return true;
-			}
-		}
-		return false;
-	};
-
-	/**
-	 * 摘要行有东西可汇总才挂：普通工具（edit/write/ask 之外）或非空思考。
-	 * 只剩外层卡的回合不挂——那些卡各自能展开，空摘要点开只会跳位。
-	 */
-	const roundHasSummaryContent = (round: CompactRound): boolean => {
-		for (const message of roundMessages(round)) {
-			for (const item of Array.isArray(message?.content) ? message.content : []) {
-				if (item?.type === "thinking" && String(item.thinking ?? "").trim()) return true;
-				if (
-					item?.type === "toolCall" &&
-					typeof item.name === "string" &&
-					!OUTER_TOOLS.has(item.name)
-				) {
-					return true;
-				}
 			}
 		}
 		return false;
@@ -563,17 +540,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			return undefined;
 		});
 		return found;
-	};
-
-	/** 回合成员判定：本回合的 assistant 组件，或归属本回合的工具（含分组容器）。 */
-	const roundMemberMatcher = (round: CompactRound): ((value: any) => boolean) => {
-		const ids = roundToolCallIds(round);
-		const matchesTool = (value: any): boolean =>
-			typeof value?.toolCallId === "string" && ids.has(value.toolCallId);
-		return (value: any): boolean =>
-			round.messages.has(value) ||
-			matchesTool(value) ||
-			(Array.isArray(value?.children) && value.children.some(matchesTool));
 	};
 
 	/**
@@ -673,12 +639,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		round.tail = tail;
 		return tail;
 	};
-
-	/** 它们排在摘要行之下；定位时不把它们当摘要行之前的成员。 */
-	const isOuterToolRow = (ids: Set<string>, value: any): boolean =>
-		typeof value?.toolCallId === "string" &&
-		ids.has(value.toolCallId) &&
-		OUTER_TOOLS.has(String(value.toolName ?? ""));
 
 	/**
 	 * 尾行归位。目标位：活回合（运行中/收尾静默期）且未展开 → 容器最末，
@@ -867,25 +827,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		tail.host.children = tail.parts;
 		syncTailPosition(round);
 	};
-
-	/**
-	 * 末块仍是 thinking = 思考还在长；后面跟了正文或工具调用就算结束。
-	 * 围观态只预览这一种，已完成的思考直接回收进摘要行，不在屏幕上留 Thought 行。
-	 */
-	const hasTrailingThinking = (message: any): boolean => {
-		const content = Array.isArray(message?.content) ? message.content : [];
-		for (let i = content.length - 1; i >= 0; i--) {
-			const item = content[i];
-			if (item?.type === "thinking") return true;
-			if (item?.type === "toolCall") return false;
-			if (item?.type === "text" && String(item.text ?? "").trim()) return false;
-		}
-		return false;
-	};
-
-	/** 运行中的工具：已开始且尚无最终结果。 */
-	const isRunningTool = (tool: any): boolean =>
-		tool?.executionStarted === true && (!tool.result || tool.isPartial === true);
 
 	/**
 	 * live 围观态：正文 + 摘要行照折叠态渲染，只在摘要行下多一张槽位卡。

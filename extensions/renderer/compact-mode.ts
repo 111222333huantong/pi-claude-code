@@ -31,30 +31,13 @@
  * 补丁生命周期遵循仓库既有模式：Symbol 所有权、dispose 仅恢复仍由本安装持有的
  * 方法、重入守卫防止 /reload 后残留闭包递归。
  */
-import {
-	AssistantMessageComponent,
-	CustomMessageComponent,
-	SkillInvocationMessageComponent,
-	ToolExecutionComponent,
-	UserMessageComponent,
-} from "@earendil-works/pi-coding-agent";
-import { Spacer } from "@earendil-works/pi-tui";
 import { getAssistantMessagePrototype, getToolExecutionPrototype } from "../compat/pi-internals.ts";
 import { config } from "../config/config.ts";
 import { subscribeTicker } from "../feature/shell/spinner-ticker.ts";
-import { isTranscriptComponent } from "./transcript-scope.ts";
-
-const COMPACT_ROUND_TAIL_KEY = Symbol.for("ccstyle.compactRoundTail");
-
-/** compact 挂进对话区的回合尾行（摘要行与槽位卡），浏览层跳过它。 */
-export function isCompactRoundTail(value: unknown): boolean {
-	return Boolean(value && typeof value === "object" && (value as any)[COMPACT_ROUND_TAIL_KEY]);
-}
-
 import { walkComponentTree } from "../utils/component-tree.ts";
+
 import {
 	ASSISTANT_REENTRY_KEY,
-	ASSISTANT_SET_EXPANDED_KEY,
 	ASSISTANT_TOGGLE_ROUND_KEY,
 	COMPACT_MODE_PATCH_KEY,
 	COMPACT_THINKING_PATCH_KEY,
@@ -70,6 +53,32 @@ import {
 	compactLiveSlot,
 } from "./compact-live.ts";
 import {
+	COMPACT_ROUND_TAIL_KEY,
+	capturePanelViewport,
+	clearHoveredCompactAssistant,
+	clearRoundAnchor,
+	detachAssistantExpansion,
+	ensureAssistantSetExpanded,
+	FOLD_SETTLE_MS,
+	getHoveredCompactAssistant,
+	isCompactAssistantComponent,
+	isCompactRoundTail,
+	isSpacerComponent,
+	isTransparentComponent,
+	isUserMessageComponent,
+	type MountedRoundTail,
+	mountedTails,
+	panelBoundSpacer,
+	refreshCompactModeComponents,
+	refreshTrackedComponents,
+	restorePanelViewport,
+	SETTLE_WATCHDOG_MS,
+	setCompactRoundToolExpansion,
+	tailByAnchor,
+	trackedAssistantComponents,
+	trackedToolComponents,
+} from "./compact-state.ts";
+import {
 	buildMessagesSummary,
 	type CompactThinkingQuery,
 	EDIT_WRITE_TOOLS,
@@ -81,9 +90,16 @@ import { compactEditWriteLines } from "./compact-tool-lines.ts";
 import { getToolMouseTui } from "./mouse/scroll.ts";
 import type { WriteExecutionMetadataStore } from "./tool/diff/write-execution.ts";
 import { isLiveToolCall, scheduleAnimation } from "./tool/tool-state.ts";
-import { refreshTranscriptComponent } from "./transcript-refresh.ts";
+import { isTranscriptComponent } from "./transcript-scope.ts";
 
 export { stripSlotHint } from "./compact-card.ts";
+export {
+	isCompactAssistantComponent,
+	isCompactRoundTail,
+	markCompactRoundToolExpanded,
+	refreshCompactModeComponents,
+	setHoveredCompactAssistant,
+} from "./compact-state.ts";
 export type { CompactThinkingQuery } from "./compact-summary.ts";
 export {
 	animateCompactThinkingText,
@@ -92,57 +108,6 @@ export {
 	messageStopStatus,
 	styleCompactThinkingText,
 } from "./compact-summary.ts";
-
-/** Pi 的 native 组件与扩展可能各持一份 pi-tui，Spacer 不能只靠 instanceof 判。 */
-function isSpacerComponent(value: any): boolean {
-	return value instanceof Spacer || value?.constructor?.name === "Spacer";
-}
-
-/**
- * 回合收尾后延迟收拢的静默期（ms）。正文 token 往往先于 toolCall 到达，
- * 立刻收拢会得到「先收再开」两次转场；静默期内被新回合接替则一并收拢。
- */
-const FOLD_SETTLE_MS = 250;
-/** agent_settled 收口后回合仍 Running 的兜底重试间隔（Codex settle watchdog 同款思路）。 */
-const SETTLE_WATCHDOG_MS = 2_000;
-
-function isAssistantComponent(value: any): boolean {
-	return value instanceof AssistantMessageComponent;
-}
-
-function isToolComponent(value: any): boolean {
-	return value instanceof ToolExecutionComponent;
-}
-
-/** 成员离开回合后不再算外层面板，避免点别的卡时被跳过收起。 */
-function clearRoundAnchor(component: any): void {
-	if (!component || Object.getOwnPropertyDescriptor(component, "roundAnchor")?.get) return;
-	delete component.roundAnchor;
-}
-
-function detachAssistantExpansion(component: any): void {
-	if (
-		typeof component?.[ASSISTANT_SET_EXPANDED_KEY] !== "function" ||
-		component.setExpanded !== component[ASSISTANT_SET_EXPANDED_KEY]
-	) {
-		return;
-	}
-	delete component.setExpanded;
-	delete component[ASSISTANT_SET_EXPANDED_KEY];
-	delete component[ASSISTANT_TOGGLE_ROUND_KEY];
-	delete component[ASSISTANT_REENTRY_KEY];
-	clearRoundAnchor(component);
-}
-
-/** 供 mouse-interaction 识别可点击的 compact assistant 行（仅 compact 模式下生效）。 */
-export function isCompactAssistantComponent(value: unknown): boolean {
-	if (config.mode !== "compact" || !value || typeof value !== "object") return false;
-	const component = value as any;
-	return (
-		typeof component[ASSISTANT_SET_EXPANDED_KEY] === "function" &&
-		component.setExpanded === component[ASSISTANT_SET_EXPANDED_KEY]
-	);
-}
 
 export type CompactModeHooks = {
 	/** 会话事件后同步：所有权、全局展开状态、已挂载组件。 */
@@ -183,132 +148,6 @@ type CompactModePatch = {
 	assertAssistantOwnership: () => void;
 	dispose: () => void;
 };
-
-const trackedAssistantComponents = new Set<any>();
-const trackedToolComponents = new Set<any>();
-let hoveredAssistantComponent: any;
-
-/**
- * 回合尾行记录：摘要行（live 时连槽位卡）挂成 transcript 容器里回合末尾的
- * 兄弟组件，而不是 anchor 内部。anchor 内部的可变内容一旦被工具/diff 顶出视口
- * 就再也写不进 scrollback（regular 主屏只能差分可视区），运行态 Running 会永久
- * 定格在挤出前最后一帧；尾行恒在可写底缘，收尾的 Ran for 才真实落进历史。
- * 模块级持有（与 trackedAssistantComponents 同理）：跨 /reload 去重与清理。
- */
-type MountedRoundTail = {
-	host: any;
-	container: any;
-	parts: any[];
-	round: any;
-};
-const tailByAnchor = new WeakMap<object, MountedRoundTail>();
-const mountedTails = new Set<MountedRoundTail>();
-
-export function setHoveredCompactAssistant(component: any): boolean {
-	if (hoveredAssistantComponent === component) return false;
-	hoveredAssistantComponent = component;
-	return true;
-}
-
-/**
- * 整回合展开卡内的工具被点击展开时调用：让 compact 的强制折叠放行这一个，
- * 并把同一回合里其他展开的工具收回去（保持单开）。非 round 内工具是空操作。
- */
-let roundToolExpansion: { markUserExpanded(tool: any): void } | undefined;
-
-export function markCompactRoundToolExpanded(tool: any): void {
-	roundToolExpansion?.markUserExpanded(tool);
-}
-
-/**
- * 展开面板前的分隔空行与面板绑成一体：挂在同一尾行上，才不会被拆到
- * anchor 正文之后（面板挂回合尾行，空行却留在消息里）。
- * 带 childAtRow 返回 null：拆分判据认它为面板成员，行命中落空时归外层面板。
- */
-function panelBoundSpacer(): any {
-	return {
-		render: () => [""],
-		childAtRow: () => null,
-		invalidate() {},
-	};
-}
-
-/** 面板展开前的视口标记：收起时需要重钉视口的卡。 */
-const panelViewportBeforeExpand = new WeakSet<object>();
-
-function capturePanelViewport(card: any): void {
-	if (!card) return;
-	panelViewportBeforeExpand.add(card);
-}
-
-function restorePanelViewport(card: any): void {
-	if (!panelViewportBeforeExpand.delete(card)) return;
-	const view = getToolMouseTui()?.getPrimaryScrollView?.();
-	if (!view) return;
-	// 不用展开前的快照：展开期间用户可能滚进面板里，回跳旧位置才是"跳"。
-	// 面板在摘要行之下，收起只删它以下的行，保持当前 scrollTop 摘要行原地不动；
-	// clamp 后落在新底时 scrollTo 会自动恢复 followingEnd（并清 followSuppressedAtEnd）。
-	if (typeof view.scrollTo === "function" && typeof view.scrollTop === "number") {
-		view.scrollTo(view.scrollTop);
-	}
-}
-
-/** expanded 写进 rich diff 闭包，折叠/展开分槽缓存，避免每帧 parseDiff。 */
-function ensureAssistantSetExpanded(component: any): void {
-	if (
-		typeof component[ASSISTANT_SET_EXPANDED_KEY] === "function" &&
-		component.setExpanded === component[ASSISTANT_SET_EXPANDED_KEY]
-	) {
-		return;
-	}
-	if (typeof component.setExpanded === "function") {
-		detachAssistantExpansion(component);
-		if (typeof component.setExpanded === "function") return;
-	}
-	const installed = function (this: any, expanded: boolean) {
-		if (config.mode !== "compact") {
-			detachAssistantExpansion(this);
-			return;
-		}
-		const toggleRound = this[ASSISTANT_TOGGLE_ROUND_KEY];
-		if (typeof toggleRound === "function") {
-			toggleRound(expanded);
-			return;
-		}
-		this.expanded = expanded;
-		if (typeof this.updateContent === "function" && this.lastMessage) {
-			this.updateContent(this.lastMessage);
-		}
-	};
-	component[ASSISTANT_SET_EXPANDED_KEY] = installed;
-	component.setExpanded = installed;
-}
-
-function collectMountedComponents(root: any): void {
-	if (!root || typeof root !== "object") return;
-	const assistants = new Set<any>();
-	const tools = new Set<any>();
-	walkComponentTree(root, (value: any) => {
-		if (isAssistantComponent(value)) {
-			assistants.add(value);
-			// 仅在 compact 模式给实例装 setExpanded，避免 on/off 下 Ctrl+O/mouse 回归。
-			if (config.mode === "compact") ensureAssistantSetExpanded(value);
-		} else if (isToolComponent(value)) {
-			tools.add(value);
-		}
-	});
-	// 扫到组件才替换跟踪表。面板/custom UI 打开时 root 往往扫不到 transcript，
-	// 若此时清空会丢掉 live updateContent/updateDisplay 已登记的实例，
-	// /ccstyle 切换就只能靠 /reload 重建。
-	if (assistants.size > 0 || tools.size > 0) {
-		trackedAssistantComponents.clear();
-		trackedToolComponents.clear();
-		for (const component of assistants) trackedAssistantComponents.add(component);
-		for (const component of tools) trackedToolComponents.add(component);
-	} else if (config.mode === "compact") {
-		for (const component of trackedAssistantComponents) ensureAssistantSetExpanded(component);
-	}
-}
 
 export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHooks {
 	const previous = patchRegistry.get<CompactModePatch>(COMPACT_MODE_PATCH_KEY);
@@ -629,7 +468,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		}
 		explicitRoundToolIds.add(id);
 	};
-	roundToolExpansion = { markUserExpanded: markRoundToolUserExpanded };
+	setCompactRoundToolExpansion({ markUserExpanded: markRoundToolUserExpanded });
 
 	const roundMessages = (round: CompactRound): any[] => [
 		...round.messages.values(),
@@ -736,17 +575,6 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			matchesTool(value) ||
 			(Array.isArray(value?.children) && value.children.some(matchesTool));
 	};
-
-	/** 用户消息（含 skill 调用块）是回合的硬边界。 */
-	const isUserMessageComponent = (value: any): boolean =>
-		value instanceof UserMessageComponent || value instanceof SkillInvocationMessageComponent;
-
-	/**
-	 * 回合内的透明行：custom 通知（系统提示、extension 注入）既不是成员也不算外来行。
-	 * 它落在两个成员之间时原地保留——不打断统计、不被搬到摘要行下方。
-	 * 硬边界仍只有用户消息；summary/compaction 块由各自的 message 边界收口。
-	 */
-	const isTransparentComponent = (value: any): boolean => value instanceof CustomMessageComponent;
 
 	/**
 	 * 新组件与回合已有成员之间是否隔着一条用户消息。隔着就说明这是下一回合的内容：
@@ -1139,7 +967,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		mountRoundTail(round, (identity) => {
 			const parts: any[] = [
 				compactAssistantLineComponent(identity, getSummary, deps.query, {
-					isHovered: () => hoveredAssistantComponent === identity,
+					isHovered: () => getHoveredCompactAssistant() === identity,
 				}),
 			];
 			if (cardItems.length > 0) {
@@ -1367,7 +1195,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 				if ((summary || round.active) && (round.active || roundHasSummaryContent(round))) {
 					mountRoundTail(round, (identity) => [
 						compactAssistantLineComponent(identity, getSummary, deps.query, {
-							isHovered: () => hoveredAssistantComponent === identity,
+							isHovered: () => getHoveredCompactAssistant() === identity,
 						}),
 					]);
 				} else {
@@ -1691,9 +1519,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 	patch.dispose = () => {
 		if (!patch.active) return;
 		patch.active = false;
-		if (roundToolExpansion?.markUserExpanded === markRoundToolUserExpanded) {
-			roundToolExpansion = undefined;
-		}
+		setCompactRoundToolExpansion(undefined);
 		if (assistantPrototype.updateContent === patch.assistantInstalled) {
 			assistantPrototype.updateContent = patch.assistantOriginal;
 		}
@@ -1707,7 +1533,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		for (const component of trackedAssistantComponents) detachAssistantExpansion(component);
 		trackedAssistantComponents.clear();
 		trackedToolComponents.clear();
-		hoveredAssistantComponent = undefined;
+		clearHoveredCompactAssistant();
 		resetRounds();
 	};
 
@@ -1737,7 +1563,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			// 与 tracked 集合，这样 /ccstyle 切回 compact 时不必 /reload。
 			patch.assertAssistantOwnership();
 			if (config.mode === "compact") syncGlobalExpanded(ctx);
-			else hoveredAssistantComponent = undefined;
+			else clearHoveredCompactAssistant();
 			refreshTrackedComponents();
 			sweepOrphanTails();
 			settleTrailingRound();
@@ -1746,7 +1572,7 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			if (!patch.active) return;
 			resetRounds();
 			patch.assertAssistantOwnership();
-			if (config.mode !== "compact") hoveredAssistantComponent = undefined;
+			if (config.mode !== "compact") clearHoveredCompactAssistant();
 			refreshTrackedComponents();
 			sweepOrphanTails();
 			settleTrailingRound();
@@ -1809,29 +1635,4 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 			patch.dispose();
 		},
 	};
-}
-
-function refreshTrackedComponents(): void {
-	for (const component of [...trackedAssistantComponents]) {
-		try {
-			if (config.mode !== "compact") detachAssistantExpansion(component);
-			refreshTranscriptComponent(component);
-		} catch {
-			trackedAssistantComponents.delete(component);
-		}
-	}
-	for (const component of [...trackedToolComponents]) {
-		try {
-			// 共享实现负责 updateDisplay；invalidate 属于 compact-mode 的跟踪语义。
-			refreshTranscriptComponent(component);
-			component.invalidate?.();
-		} catch {
-			trackedToolComponents.delete(component);
-		}
-	}
-}
-
-/** 供 renderer/index.ts 在 session 事件后收集 /reload 重建的组件。 */
-export function refreshCompactModeComponents(root: any): void {
-	collectMountedComponents(root);
 }

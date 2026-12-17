@@ -17,6 +17,7 @@ import {
 import { Container } from "@earendil-works/pi-tui";
 import { config, normalizeConfig, setConfig } from "../extensions/config/config.ts";
 import { buildMessageSummary, installCompactMode } from "../extensions/renderer/compact-mode.ts";
+import { resolveCcstyleToolRenderers } from "../extensions/renderer/default-mode.ts";
 import claudeCodeStyle from "../extensions/renderer/index.ts";
 import { setToolMouseTui } from "../extensions/renderer/mouse/scroll.ts";
 import {
@@ -143,16 +144,11 @@ async function bootCcstyle(mode: "on" | "compact") {
 	};
 }
 
+/** 与 Pi 生产路径一致：工具定义经公开 resolver 包装后再交给组件。 */
 function tool(name: string, id: string, args: Record<string, unknown> = {}, definition?: any) {
-	return new ToolExecutionComponent(
-		name,
-		id,
-		args,
-		{},
-		definition ?? { name },
-		ui as any,
-		process.cwd(),
-	) as any;
+	const base = definition ?? { name };
+	const resolved = resolveCcstyleToolRenderers(name, () => base, new WriteExecutionMetadataStore());
+	return new ToolExecutionComponent(name, id, args, {}, resolved, ui as any, process.cwd()) as any;
 }
 
 function succeed(component: any, text?: string, details?: unknown) {

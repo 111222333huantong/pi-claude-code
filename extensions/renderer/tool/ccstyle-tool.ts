@@ -686,14 +686,20 @@ export function createCcstyleTool(
 			if (toolName === CODEMODE_TOOL_NAME) {
 				if (!options?.isPartial) setToolVisualState(context, isError ? "error" : "success");
 				if (expanded) {
-					return renderExpandedToolResult(
-						codemodeExpandedBody(result),
+					return withExpandedCardBackground(
+						renderExpandedToolResult(
+							codemodeExpandedBody(result),
+							theme,
+							isError,
+							context?.lastComponent,
+							context?.args,
+							context,
+							true,
+						),
 						theme,
-						isError,
-						context?.lastComponent,
-						context?.args,
+						toolName,
 						context,
-						true,
+						result,
 					);
 				}
 				// 折叠态不再复用展开视图，免得 hover/鼠标命中指向已隐藏的组件
@@ -719,14 +725,20 @@ export function createCcstyleTool(
 					return renderRunningCollapsedResult({ toolName, context, theme, prefix: " ↳ " });
 				}
 				if (expanded) {
-					return renderExpandedToolResult(
-						askUserExpandedBody(result),
+					return withExpandedCardBackground(
+						renderExpandedToolResult(
+							askUserExpandedBody(result),
+							theme,
+							isError,
+							context?.lastComponent,
+							context?.args,
+							context,
+							true,
+						),
 						theme,
-						isError,
-						context?.lastComponent,
-						context?.args,
+						toolName,
 						context,
-						true,
+						result,
 					);
 				}
 				if (context?.state) context.state.ccstyleIoView = undefined;

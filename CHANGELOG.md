@@ -7,6 +7,18 @@
 
 ## [2.0.0] — 未发布
 
+### 重构
+
+- **工具渲染改走公开 API**：删除旧 `ToolExecutionComponent` 原型补丁路径
+  （`isPublicToolRendererTool`、3 个环境开关、`publicPath` 分支），所有 ccstyle
+  工具卡统一由公开 `registerToolRenderer` 解析器接管；`renderShell` 恒为
+  `"self"`，展开卡片的底色与 1 格内边距由 `ccstyle-tool.ts` 用公开 `Box` 补齐。
+  `installDefaultMode` 只保留所有权 token 与 shutdown 清理动画。
+- **compact 模式拆分**：原 1,837 行 `compact-mode.ts` 拆为
+  `compact-mode.ts`（补丁装配）、`compact-state.ts`（模块级组件状态）、
+  `compact-round-state.ts`（纯回合查询）、`compact-round-engine.ts`（回合状态机）、
+  `compact-round-tail.ts`（尾行管理）、`compact-round-view.ts`（回合视图）。
+
 ### 兼容
 
 - 兼容 pi 1.10.0：regular 整页补丁改挂 `prepareFrame`（`applyLineResets` 保留为

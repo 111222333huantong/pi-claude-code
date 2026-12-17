@@ -14,7 +14,6 @@ import {
 } from "../extensions/config/config.ts";
 import { installDefaultMode } from "../extensions/renderer/default-mode.ts";
 import claudeCodeStyleExtension, {
-	ExpandedToolIoView,
 	isMcpToolDefinition,
 	preservesOriginalRenderer,
 } from "../extensions/renderer/index.ts";

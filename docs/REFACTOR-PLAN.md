@@ -47,13 +47,28 @@ Gate：先验证 `/reload` 是否真的以 `reason: "reload"` 触发 `session_sh
 
 判据：`grep` 旧符号为空；CI 1058 / 1057 pass / 1 skip；golden 37 无差异；`bench:check` 通过。
 
-## P3 状态层收敛（3–4 天）
+## P3 状态层收敛（完成，`3426628` → `2f26488`）
 
-`compact-mode.ts` 拆 `compact-round-store.ts` + `compact-lifecycle.ts`；模块级状态按 session/round 归位。判据：拆分后每个文件 < 700 行（原 600 行按 1837 行总量调整）；P0 矩阵全绿；`bench:compact` ±20%；golden 无差异。
+`compact-mode.ts` 1,837 行拆为 6 个文件，均 < 700 行：
 
-## P4 验收（2 天）
+| 文件 | 行数 | 职责 |
+|---|---:|---|
+| `compact-mode.ts` | 571 | 补丁装配、事件分发 |
+| `compact-state.ts` | 224 | 模块级组件跟踪、尾行索引、hover/展开入口 |
+| `compact-round-state.ts` | 94 | 纯回合查询与时间戳判定 |
+| `compact-round-engine.ts` | 652 | 回合生命周期、静默期、收尾 |
+| `compact-round-tail.ts` | 284 | 尾行挂载/归位/摘除、跨 refresh 过户 |
+| `compact-round-view.ts` | 391 | live 槽位与展开面板视图 |
 
-CI、golden、bench:check、pack；真实 TUI 全场景；升 2.0.0；发布等批准。
+判据：P0 矩阵全绿；`bench:compact` 0.020/0.058、0.144/0.212、0.631/1.061ms（±20% 内）；golden 37 无差异；CI 1057 pass / 1 skip。
+
+## P4 验收（完成，`936cb9a`）
+
+- CI：1058 / 1057 pass / 1 skip；golden 37 无差异；`bench:check` 通过；`npm pack --dry-run` 149 文件 / 653.1 kB。
+- 版本升 `2.0.0`，CHANGELOG 增加重构条目，`npm run docs:tool-render` 重生成示例（修复 codemode/ask_user 展开缺卡片背景，文档 diff 仅版本号）。
+- 真实 TUI（DeepSeek V3，11× `/reload`）：`/ccstyle` 7 tab / 9 Essentials、Style tab 正常、`/rewind` 空历史提示、`!echo hi` bash 输出、`Ctrl+O` 详细 transcript 均正常；配置 sha256 与备份一致。
+- `/reload` 泄漏复测 3 起点斜率 2.34 MB/次，与此前真实配置归因（`pi-freeflow` 主导）一致，本扩展侧无残留项。
+- 未 push / 未发布，等明确批准。
 
 ## 止损
 

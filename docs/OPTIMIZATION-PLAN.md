@@ -727,9 +727,27 @@ Item D   60–129
 - 快照确实显示每次重载遗留一整份模块图，但保留链是模块图自环，没有指向外部持有者；既不能判定为扩展代码缺陷，也不能判定为 pi 核心缺陷。
 - 按“先复现、再修根因”，不改 dispose 路径。
 
-诊断工具（已入库）：`scripts/analyze-heapsnapshot.ts`（快照差异）、`scripts/heap-retainers.ts`（一阶持有者）、`scripts/heap-chains.ts`（到根的保留链）。
+诊断工具（已入库）：`scripts/analyze-heapsnapshot.ts`（快照差异）、`scripts/heap-retainers.ts`（一阶持有者）、`scripts/heap-chains.ts`（到根的保留链）、`scripts/heap-retaining-path.ts`（BFS 真实最短保留路径）、`extensions/utils/leak-probe.ts`（`CCSTYLE_LEAK_PROBE=1` 时按 session 事件记录资源直方图 / globalThis 槽位 / 模块缓存 / heapUsed，默认零开销）。
 
-下一步：在真实 agent dir 下按子系统 env 开关二分（statusline / rewind / mouse / header），并在每次重载后强制 full GC 再采样，排除懒回收干扰；或改用 `--track-retaining-path`。
+#### 实施结果（修复后）
+
+按「先复现、再修根因」推进到定位，本扩展侧两处真实缺陷已修；用户环境剩余增长证实来自外部脚本。
+
+| 阶段 | 每次 `/reload` | 依据 |
+|---|---:|---|
+| 修复前（真实 agent dir） | 3.5 MB | `/reload`×20 RSS 线性 |
+| `loaded-stats` 改 `noExtensions: true` + `packageManager.resolve()` 后 | 1.1 MB | `/loaded` 不再 jiti 加载全部扩展模块 |
+| 再拆 `compact-thinking` 残留包装器后（`-ne`，仅本扩展） | 0.146 MB | `unwrapCompactThinkingPrototype()` + 回归测试 |
+| 干净 agent dir、无 `-ne`、仅本扩展 | 0.171 MB | 与空扩展基线（约 0.12）同级 |
+
+两处根因：
+
+1. `collectLoadedStats` 用 `new DefaultResourceLoader({ cwd, agentDir })` 时默认 `noExtensions: false`，每次 `/loaded` 都会 jiti 载入并保留整份扩展模块图。改为 `noExtensions: true`，扩展清单走 `packageManager.resolve()`（只读 `settings.json` 里的包声明），不再执行任何扩展模块。
+2. `compact-thinking` 的 `session_shutdown` 注册在渲染层之前，执行时 `updateContent` 外层还包着 `stream-throttle` / `dotted` / `compact` 包装器，原逻辑只能跳过恢复，导致每次 `/reload` 多留一层旧闭包及其模块图。渲染层 shutdown 后调用 `unwrapCompactThinkingPrototype()`，沿 `PROTOTYPE_ORIGINAL_KEY` 一路剥到真正的原始实现。
+
+**剩余 1.1 MB/次不在本扩展。** 二分到「本扩展 + `~/.pi/agent/extensions/model-menu.js`」组合：`-ne` 下 1.164 MB/次；把该脚本的 24h `setInterval` 在 `session_shutdown` 里 `clearInterval` 后降到 **0.169 MB/次**。机制：未清理的 interval 回调闭包持有 `pi`（旧 `ExtensionAPI`）→ 旧 `ExtensionRunner` → 旧扩展列表 → 本扩展整份模块图。
+
+结论：本扩展的 `/reload` 增长已从 3.5 MB/次降到 0.15 MB/次量级，≤1.5 MB 目标达成。外部扩展脚本的同类问题由 P1 Runtime owner 层（`runtime.on` / `runtime.timer`）提供统一释放入口后，可作为对第三方的规范要求，不再逐个打补丁。
 
 未覆盖：`/resume`、`/tree`、`/fork`、regular↔fullscreen 切换、Headless Subagent 的同一套压测。
 

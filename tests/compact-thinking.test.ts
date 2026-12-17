@@ -22,6 +22,7 @@ import {
 } from "../extensions/feature/compact-thinking.ts";
 import { ThinkingDocumentBuilder } from "../extensions/feature/thinking-document.ts";
 import { animateCompactThinkingText } from "../extensions/renderer/compact-mode.ts";
+import { PATCH_NAME_KEY, PROTOTYPE_ORIGINAL_KEY } from "../extensions/utils/patch-keys.ts";
 
 const config: CompactThinkingConfig = {
 	useSummaryTitlesAsThinkingTitle: false,
@@ -993,6 +994,47 @@ test("reload keeps the replacement compact-thinking prototype patch", () => {
 		second.emit("session_shutdown", {}, tuiCtx);
 		assert.equal(AssistantMessageComponent.prototype.updateContent, original);
 	} finally {
+		if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
+		else process.env.PI_CODING_AGENT_DIR = previousDir;
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test("完整 shutdown 后 updateContent 不留 compact-thinking 包装器（/reload 泄漏回归）", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-compact-thinking-unwrap-"));
+	const previousDir = process.env.PI_CODING_AGENT_DIR;
+	process.env.PI_CODING_AGENT_DIR = dir;
+	const original = AssistantMessageComponent.prototype.updateContent;
+	const { emit, pi } = runtime();
+	try {
+		const controller = installCompactThinking(pi, config);
+		emit("session_start", {}, tuiCtx);
+		const thinkingPatch = AssistantMessageComponent.prototype.updateContent;
+		assert.notEqual(thinkingPatch, original);
+
+		// 模拟渲染层在 compact-thinking 之外再包一层（与生产链一致）。
+		const outer: any = function (this: any, message: any, streaming?: boolean) {
+			return (thinkingPatch as any).call(this, message, streaming);
+		};
+		(outer as any)[PATCH_NAME_KEY] = "stream-throttle";
+		(outer as any)[PROTOTYPE_ORIGINAL_KEY] = thinkingPatch;
+		AssistantMessageComponent.prototype.updateContent = outer;
+
+		// compact-thinking 的 shutdown 在外层还在时摘不掉自己（它只看链顶）。
+		emit("session_shutdown", { reason: "reload" }, tuiCtx);
+		assert.equal(AssistantMessageComponent.prototype.updateContent, outer);
+		// 渲染层按序拆掉自己的包装器后，链顶回到 compact-thinking 包装器。
+		AssistantMessageComponent.prototype.updateContent = thinkingPatch;
+		const { unwrapCompactThinkingPrototype } = await import("../extensions/renderer/index.ts");
+		unwrapCompactThinkingPrototype();
+		assert.equal(
+			AssistantMessageComponent.prototype.updateContent,
+			original,
+			"拆完本层包装后应把 compact-thinking 包装器一并摘掉",
+		);
+		void controller;
+	} finally {
+		AssistantMessageComponent.prototype.updateContent = original;
 		if (previousDir === undefined) delete process.env.PI_CODING_AGENT_DIR;
 		else process.env.PI_CODING_AGENT_DIR = previousDir;
 		rmSync(dir, { recursive: true, force: true });

@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { drainCompatIssues } from "../compat/pi-internals.ts";
+import { drainCompatIssues, getAssistantMessagePrototype } from "../compat/pi-internals.ts";
 import {
 	type CompactStyleMode,
 	type Config,
@@ -15,6 +15,12 @@ import { showCcstylePanel } from "../config/panel.ts";
 import type { CompactThinkingController } from "../feature/compact-thinking.ts";
 import { showTextPreview } from "../feature/context.ts";
 import { installMainScreenDoRenderPatch, isLazyProxyTui } from "../utils/fullscreen-detect.ts";
+import {
+	COMPACT_THINKING_PATCH_KEY,
+	OWN_PATCH_NAMES,
+	PATCH_NAME_KEY,
+	PROTOTYPE_ORIGINAL_KEY,
+} from "../utils/patch-keys.ts";
 import { installDottedParagraphs, refreshDottedParagraphs } from "./assistant-paragraphs.ts";
 import {
 	type CompactModeHooks,
@@ -81,6 +87,30 @@ let compactModeHooks: CompactModeHooks | undefined;
 
 /** Shiki 预热延迟：让首屏与首次输入先获得 CPU，再加载高亮器。 */
 const SHIKI_PREWARM_DELAY_MS = 2_000;
+
+/**
+ * compact-thinking 的 session_shutdown handler 注册在本扩展渲染层之前，执行时
+ * 外层还包着 stream-throttle / dotted / compact 的 wrapper，它只能跳过恢复；
+ * 拆完本层 wrapper 后在这里把它留下的包装器一并摘掉，避免每次 /reload
+ * 在 updateContent 链上多留一层旧闭包及其模块图。
+ */
+export function unwrapCompactThinkingPrototype(): void {
+	const prototype = getAssistantMessagePrototype() as Record<string, unknown> | undefined;
+	if (!prototype) return;
+	let fn = prototype.updateContent;
+	for (let depth = 0; depth < 64; depth++) {
+		if (typeof fn !== "function") break;
+		const named = (fn as any)[PATCH_NAME_KEY];
+		const isOurWrapper =
+			(fn as any)[COMPACT_THINKING_PATCH_KEY] === true ||
+			(typeof named === "string" && OWN_PATCH_NAMES.has(named));
+		if (!isOurWrapper) break;
+		const original = (fn as any)[PROTOTYPE_ORIGINAL_KEY];
+		if (typeof original !== "function" || original === fn) break;
+		prototype.updateContent = original;
+		fn = original;
+	}
+}
 
 function refreshCurrentTranscript(ctx?: any, toolGrouping?: ToolGroupingHooks): void {
 	const tui = getToolMouseTui();
@@ -500,6 +530,7 @@ export default function (
 		current.disposeStreamThrottle();
 		current.disposeDottedParagraphs();
 		current.compactMode.shutdown();
+		unwrapCompactThinkingPrototype();
 		compactModeHooks = undefined;
 		current.disposeMessageDisplay();
 		current.disposeUserMessage();

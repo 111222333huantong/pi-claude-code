@@ -106,3 +106,31 @@ test("不同 cwd 分开缓存，切目录不读旧盘点", async () => {
 	assert.equal(calls, 2, "different cwd must recollect");
 	resetLoadedStatsCache();
 });
+
+test("loader 带 packageManager 时只读清单，不调用 getExtensions", async () => {
+	resetLoadedStatsCache();
+	let getExtensionsCalls = 0;
+	const listOnly = () => ({
+		reload: async () => {},
+		getSkills: () => ({ skills: [] }),
+		getPrompts: () => ({ prompts: [] }),
+		getExtensions: () => {
+			getExtensionsCalls++;
+			return { extensions: [{ path: "/should-not-be-read" }] };
+		},
+		getThemes: () => ({ themes: [] }),
+		packageManager: {
+			resolve: async () => ({
+				extensions: [
+					{ path: "/x/npm-foo", enabled: true, metadata: { scope: "user", source: "npm:foo" } },
+					{ path: "/x/disabled", enabled: false, metadata: { scope: "user", source: "auto" } },
+				],
+			}),
+		},
+	});
+	const stats = await collectLoadedStats("/none", "/none", false, { loaderFactory: listOnly });
+	assert.equal(getExtensionsCalls, 0, "有 packageManager 时不应触发扩展加载");
+	assert.deepEqual(stats.extensions, { user: 1, project: 0 });
+	assert.deepEqual(stats.detail.extensions.global, ["foo"]);
+	resetLoadedStatsCache();
+});

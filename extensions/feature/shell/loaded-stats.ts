@@ -281,6 +281,39 @@ let statsCache = new Map<string, Promise<LoadedStats>>();
 /** 不同 (cwd, agentDir) 各存一份（切目录不再读到旧盘点）；上限 8 组，最旧淘汰。 */
 const MAX_STATS_CACHE_KEYS = 8;
 
+type ResolvedExtension = {
+	path: string;
+	enabled: boolean;
+	metadata?: { scope?: string; source?: string };
+};
+
+function listExtensions(loader: ResourceLoaderLike): Promise<
+	Array<{
+		path?: string;
+		resolvedPath?: string;
+		sourceInfo?: { scope?: string; source?: string };
+	}>
+> {
+	// 只看清单不加载扩展：`noExtensions: true` + `packageManager.resolve()`，
+	// 避免每次 /loaded 或启动头都 jiti 重跑所有扩展模块，把模块图留在内存里。
+	const packageManager = (
+		loader as {
+			packageManager?: { resolve?: () => Promise<{ extensions?: ResolvedExtension[] }> };
+		}
+	).packageManager;
+	if (!packageManager || typeof packageManager.resolve !== "function") {
+		return Promise.resolve(loader.getExtensions().extensions);
+	}
+	return packageManager.resolve().then((resolved) =>
+		(resolved.extensions ?? [])
+			.filter((entry) => entry.enabled)
+			.map((entry) => ({
+				path: entry.path,
+				sourceInfo: { scope: entry.metadata?.scope, source: entry.metadata?.source },
+			})),
+	);
+}
+
 async function doCollect(
 	cwd: string,
 	agentDir: string,
@@ -289,7 +322,8 @@ async function doCollect(
 ): Promise<LoadedStats> {
 	const loader: ResourceLoaderLike = options?.loaderFactory
 		? options.loaderFactory({ cwd, agentDir })
-		: new DefaultResourceLoader({ cwd, agentDir });
+		: // 生产路径只点数不加载扩展模块（扩展模块由 Pi 自己加载）。
+			new DefaultResourceLoader({ cwd, agentDir, noExtensions: true });
 	await loader.reload();
 
 	const skills = bucket(
@@ -303,7 +337,7 @@ async function doCollect(
 		(p) => p.sourceInfo?.scope,
 	);
 	const extensions = bucket(
-		loader.getExtensions().extensions,
+		await listExtensions(loader),
 		(e) => extensionLabel(e),
 		(e) => e.sourceInfo?.scope,
 	);

@@ -1,20 +1,20 @@
 # pi-claude-code 2.0 交接文档
 
-> 生成：2026-12-12，最近更新：2026-12-16（2.0.0-rc.1 + 优化 01–11 完成）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
+> 生成：2026-12-12，最近更新：2026-12-17（2.0.0-rc.1 + 优化 01–11 完成 + P0 安全网 + `/reload` 泄漏归因）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
 > 仓库：`/home/wjr/pi-fork/pi-cc-extensions`（Pi cwd 同此）。
 > 包/仓库：`pi-claude-code`，`git@github.com:111222333huantong/pi-claude-code.git`。
 
 ## 0. 30 秒现状
 
-- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地四笔提交基于 `7128778`：`f7f26f3`（代码/测试/基准）、`d9009ad`（文档）、`331aab3`（13 测量）、本笔（heap snapshot 诊断脚本 + 证据）；未 push。
+- 版本 `2.0.0-rc.1`（npm latest 仍是 1.8.0，tag 最新 `v1.8.0`）。本地提交基于 `7128778`：`f7f26f3`、`d9009ad`、`331aab3`、`1af9cbc`（heap snapshot 诊断）、`aa8c13a`（P0 回合状态机矩阵）、本笔（`/reload` 泄漏修复 + 泄漏探针）；未 push。
 - 工作区干净（本笔提交后）。
-- 最近全量 CI：1094 tests / 1093 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
+- 最近全量 CI：1101 tests / 1100 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
 - 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
-- 执行顺序 13 已补 RSS + heap snapshot 证据：`/reload`×20，核心 +19.3MB、仅本扩展 +70.6~90MB；快照显示每次重载遗留约 346 个 `Module`（jiti 闭包 173/次），保留链是模块图自环、未定位外部持有者；量级随 agent dir 变化（临时 dir 0.35–1.25MB/次，真实 dir 3.5MB/次）。未修代码。
-- 未做：执行顺序 12（Compact 索引与状态机测试）、14（Legacy 精简）。
-- 下一步：在真实 agent dir 下按子系统 env 开关二分（statusline / rewind / mouse / header）+ 每次重载后强制 full GC 再采样，定位 `/reload` 持有者 → 版本号/tag/publish 待用户明确批准。
+- 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。剩余 1.1 MB/次证实来自 `~/.pi/agent/extensions/model-menu.js` 未清理的 24h `setInterval` 持有旧 `ExtensionRunner`，清理后 0.169 MB/次。
+- 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、14（Legacy 精简）。
+- 下一步：P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 86 处 `pi.on` + 34 处 timer，`session_shutdown(reason="reload")` 统一释放）→ P2 单渲染路径 → P3 compact 状态层拆分 → P4 验收；版本号/tag/publish 待用户明确批准。
 
 ## 1. 用户偏好与授权
 

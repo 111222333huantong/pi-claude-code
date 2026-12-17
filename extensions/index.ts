@@ -26,6 +26,7 @@ import registerStatusline from "./feature/statusline/index.ts";
 
 // renderer
 import claudeCodeStyle, { getCompactThinkingConfig } from "./renderer/index.ts";
+import { leakProbe } from "./utils/leak-probe.ts";
 
 export default function (pi: ExtensionAPI): void {
 	// shell chrome
@@ -56,6 +57,14 @@ export default function (pi: ExtensionAPI): void {
 	// 输入框 ❯ 提示符：session_start 时按配置应用；setEditorComponent 是一次性替换。
 	pi.on("session_start", (_event, ctx) => {
 		applyPromptEditor(ctx);
+	});
+
+	// 泄漏探针：仅 CCSTYLE_LEAK_PROBE=1 时写 JSONL，用于 /reload 资源归因。
+	pi.on("session_start", (event) => {
+		leakProbe("session_start", { reason: event.reason });
+	});
+	pi.on("session_shutdown", (event) => {
+		leakProbe("session_shutdown", { reason: event.reason });
 	});
 
 	// render stack：thinking controller 直接交给 style 作 query

@@ -749,6 +749,18 @@ Item D   60–129
 
 结论：本扩展的 `/reload` 增长已从 3.5 MB/次降到 0.15 MB/次量级，≤1.5 MB 目标达成。外部扩展脚本的同类问题由 P1 Runtime owner 层（`runtime.on` / `runtime.timer`）提供统一释放入口后，可作为对第三方的规范要求，不再逐个打补丁。
 
+**真实环境复测（12 次 `/reload`，每档独立进程）**：
+
+| 配置 | MB/次 |
+|---|---:|
+| 真实配置（4 个包 + 自动发现的 `model-menu.js`） | 2.075 |
+| 真实配置，移走 `model-menu.js` | 2.061 |
+| `-ne`：`pi-freeflow` + 本扩展 | 1.826 |
+| `-ne`：`pi-freeflow` + 最小探针扩展 | 0.806 |
+| `-ne`：仅本扩展 | 0.146 |
+
+真实环境剩余约 2 MB/次的主因是 `pi-freeflow`：它持有旧 `ExtensionRunner`，连带保留同一 runner 里本扩展的模块图（1.826 − 0.806 ≈ 1.0 MB）。`model-menu.js` 在真实环境只占约 0.1 MB（单独环境下 1.164 → 0.169 才显著）。两项都不在本仓库，本扩展侧已无可修项。
+
 未覆盖：`/resume`、`/tree`、`/fork`、regular↔fullscreen 切换、Headless Subagent 的同一套压测。
 
 ### 6.2 收敛 Compact 回合管理（C4）

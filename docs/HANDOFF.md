@@ -12,7 +12,7 @@
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
 - 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
-- 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。剩余 1.1 MB/次证实来自 `~/.pi/agent/extensions/model-menu.js` 未清理的 24h `setInterval` 持有旧 `ExtensionRunner`，清理后 0.169 MB/次。
+- 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。真实配置（4 个包 + `model-menu.js`）复测 2.07 MB/次：约 1.8 MB 来自 `pi-freeflow` 持有旧 `ExtensionRunner`（`pi-freeflow` + 最小探针 0.806，+本扩展 1.826），`model-menu.js` 只占约 0.1 MB（单独环境 1.164 → 清理后 0.169 才显著）。两项均为外部扩展，本扩展侧已无可修项。
 - 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、14（Legacy 精简）。
 - 下一步：P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 86 处 `pi.on` + 34 处 timer，`session_shutdown(reason="reload")` 统一释放）→ P2 单渲染路径 → P3 compact 状态层拆分 → P4 验收；版本号/tag/publish 待用户明确批准。
 

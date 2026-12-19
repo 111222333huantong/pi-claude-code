@@ -20,6 +20,7 @@ import { pathToFileURL } from "node:url";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
 import { config, type FooterContextLimit } from "../../config/config.ts";
+import { SessionScope } from "../../runtime/owner.ts";
 import { stripAnsi } from "../../utils/ansi-text.ts";
 import { formatTokenCount } from "../../utils/format.ts";
 import { detectNerdFont } from "../../utils/nerd-font.ts";
@@ -385,6 +386,7 @@ const createCustomFooterFactory =
 		let usageGeneration = 0;
 		let usageAbort: AbortController | undefined;
 		let disposed = false;
+		const scope = new SessionScope();
 
 		// 查询在 render 外执行；模式/分支变化清旧值，普通轮询只在统计变化时重绘。
 		const gitRefresher = createGitStatsRefresher({
@@ -398,16 +400,14 @@ const createCustomFooterFactory =
 		});
 		refreshCurrentGitStats = gitRefresher.refresh;
 		gitRefresher.refresh();
-		let gitRefreshTimer: NodeJS.Timeout | undefined;
 		const scheduleGitRefresh = () => {
 			const delay =
 				GIT_REFRESH_INTERVAL_MS * (1 - GIT_REFRESH_JITTER + Math.random() * GIT_REFRESH_JITTER * 2);
-			gitRefreshTimer = setTimeout(() => {
+			scope.timer(() => {
 				if (disposed) return;
 				gitRefresher.refresh();
 				scheduleGitRefresh();
 			}, delay);
-			gitRefreshTimer.unref?.();
 		};
 		scheduleGitRefresh();
 
@@ -486,8 +486,7 @@ const createCustomFooterFactory =
 		};
 		refreshCurrentUsage = refreshUsage;
 		refreshUsage();
-		const usageRefreshTimer = setInterval(refreshUsage, USAGE_REFRESH_INTERVAL_MS);
-		usageRefreshTimer.unref?.();
+		scope.interval(refreshUsage, USAGE_REFRESH_INTERVAL_MS);
 
 		// 内置 MCP 的状态不经 setStatus 暴露，只能轮询 pi API 与 mcp.json 推算
 		const refreshMcp = () => {
@@ -501,8 +500,7 @@ const createCustomFooterFactory =
 		};
 		refreshCurrentMcpChip = refreshMcp;
 		refreshMcp();
-		const mcpRefreshTimer = setInterval(refreshMcp, MCP_REFRESH_INTERVAL_MS);
-		mcpRefreshTimer.unref?.();
+		scope.interval(refreshMcp, MCP_REFRESH_INTERVAL_MS);
 
 		// 分支变化时重新选择基准，并拒绝旧分支的异步查询结果。
 		const unsubBranch = footerData.onBranchChange(() => {
@@ -733,12 +731,10 @@ const createCustomFooterFactory =
 			},
 			dispose(): void {
 				disposed = true;
+				scope.dispose();
 				gitRefresher.dispose();
 				usageAbort?.abort();
 				usageAbort = undefined;
-				clearTimeout(gitRefreshTimer);
-				clearInterval(usageRefreshTimer);
-				clearInterval(mcpRefreshTimer);
 				unsubBranch();
 				if (currentTui === tui) {
 					currentTui = undefined;

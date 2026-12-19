@@ -36,5 +36,6 @@
 	"tests/paint-cache.test.ts",
 	"tests/bash-live-preview.test.ts",
 	"tests/ask-user-question-render.test.ts",
-	"tests/codemode-render.test.ts"
+	"tests/codemode-render.test.ts",
+	"tests/runtime-owner.test.ts"
 ]

@@ -26,9 +26,18 @@ import registerStatusline from "./feature/statusline/index.ts";
 
 // renderer
 import claudeCodeStyle, { getCompactThinkingConfig } from "./renderer/index.ts";
+import { installRuntimeOwner } from "./runtime/owner.ts";
 import { leakProbe } from "./utils/leak-probe.ts";
 
 export default function (pi: ExtensionAPI): void {
+	// Runtime 所有权层最先装：session_start 先开 scope，session_shutdown 先清会话资源。
+	const runtime = installRuntimeOwner(pi);
+	runtime.on("session_start", () => {
+		runtime.beginSession();
+	});
+	runtime.on("session_shutdown", (event) => {
+		runtime.endSession(event.reason);
+	});
 	// shell chrome
 	if (config.enableAliases) piAliases(pi);
 	installFlushDockedBash();

@@ -89,6 +89,9 @@ export const TRANSCRIPT_GUTTER_SLOTS = Symbol.for("pi.ccstyle.transcript-gutter-
 // ── rich diff 组件标记 ──
 export const RICH_DIFF_COMPONENT = Symbol.for("pi.ccstyle.rich-diff-component");
 
+// ── Runtime 所有权层 ──
+export const RUNTIME_OWNER_SLOT = Symbol.for("pi.ccstyle.runtime-owner");
+
 // ── 补丁链所有权协调（跨扩展撞 patch 检测） ──
 /**
  * 本扩展所有 updateContent 包装器都必须带 PATCH_NAME_KEY 名字；外部扩展

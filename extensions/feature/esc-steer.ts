@@ -18,6 +18,7 @@ import {
 	type KeybindingsManager,
 } from "@earendil-works/pi-coding-agent";
 import { config } from "../config/config.ts";
+import { SessionScope, type TimerHandle } from "../runtime/owner.ts";
 
 const EDITOR_FEATURES = Symbol.for("@tmustier/pi-editor-features");
 const FEATURE = "esc-steer";
@@ -33,7 +34,8 @@ function editorFeatures(factory: EditorFactory | undefined): ReadonlySet<string>
 const ESC_DATA = String.fromCharCode(27);
 
 export function registerEscSteer(pi: ExtensionAPI): void {
-	let editorInstallTimer: ReturnType<typeof setTimeout> | undefined;
+	let scope = new SessionScope();
+	let installTimer: TimerHandle | undefined;
 	let continueAfterAbort = false;
 	let injectSubmit: (() => void) | undefined;
 
@@ -49,7 +51,7 @@ export function registerEscSteer(pi: ExtensionAPI): void {
 		const fire = injectSubmit;
 		if (!fire) return;
 		// 落定收尾之后再注回车，避免嵌套 prompt。
-		setTimeout(() => {
+		scope.timer(() => {
 			if (!ctx.isIdle()) return;
 			try {
 				fire();
@@ -112,14 +114,16 @@ export function registerEscSteer(pi: ExtensionAPI): void {
 	};
 
 	const scheduleInstall = (ctx: ExtensionContext): void => {
-		if (editorInstallTimer) clearTimeout(editorInstallTimer);
-		editorInstallTimer = setTimeout(() => {
-			editorInstallTimer = undefined;
+		installTimer?.clear();
+		installTimer = scope.timer(() => {
+			installTimer = undefined;
 			installEditor(ctx);
 		}, 0);
 	};
 
 	pi.on("session_start", (_event, ctx) => {
+		scope.dispose();
+		scope = new SessionScope();
 		continueAfterAbort = false;
 		installEditor(ctx);
 		scheduleInstall(ctx);
@@ -132,8 +136,8 @@ export function registerEscSteer(pi: ExtensionAPI): void {
 		tryContinueQueued(ctx);
 	});
 	pi.on("session_shutdown", () => {
-		if (editorInstallTimer) clearTimeout(editorInstallTimer);
-		editorInstallTimer = undefined;
+		scope.dispose();
+		installTimer = undefined;
 		continueAfterAbort = false;
 		injectSubmit = undefined;
 	});

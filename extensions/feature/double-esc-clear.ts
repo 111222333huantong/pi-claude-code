@@ -23,6 +23,7 @@ import {
 } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { config } from "../config/config.ts";
+import { SessionScope, type TimerHandle } from "../runtime/owner.ts";
 
 /** 第二下 Esc 确认窗口（同时是提示可见时长）。 */
 export const DOUBLE_ESC_MS = 2000;
@@ -48,14 +49,15 @@ export function isClearableDraft(text: string): boolean {
 }
 
 export function registerDoubleEscClear(pi: ExtensionAPI): void {
-	let hintTimer: ReturnType<typeof setTimeout> | undefined;
+	let scope = new SessionScope();
+	let hintTimer: TimerHandle | undefined;
 	let hintCtx: ExtensionContext | undefined;
-	let installTimer: ReturnType<typeof setTimeout> | undefined;
+	let installTimer: TimerHandle | undefined;
 
 	const isEnabled = (): boolean => config.enableDoubleEscClear;
 
 	const hideHint = (): void => {
-		if (hintTimer) clearTimeout(hintTimer);
+		hintTimer?.clear();
 		hintTimer = undefined;
 		try {
 			hintCtx?.ui.setWidget(HINT_WIDGET_KEY, undefined);
@@ -85,7 +87,7 @@ export function registerDoubleEscClear(pi: ExtensionAPI): void {
 		} catch {
 			// widget 挂载失败不影响 Esc 本体逻辑。
 		}
-		hintTimer = setTimeout(hideHint, DOUBLE_ESC_MS);
+		hintTimer = scope.timer(hideHint, DOUBLE_ESC_MS);
 	};
 
 	const installEditor = (ctx: ExtensionContext): void => {
@@ -146,14 +148,16 @@ export function registerDoubleEscClear(pi: ExtensionAPI): void {
 	};
 
 	const scheduleInstall = (ctx: ExtensionContext): void => {
-		if (installTimer) clearTimeout(installTimer);
-		installTimer = setTimeout(() => {
+		installTimer?.clear();
+		installTimer = scope.timer(() => {
 			installTimer = undefined;
 			installEditor(ctx);
 		}, 0);
 	};
 
 	pi.on("session_start", (_event, ctx) => {
+		scope.dispose();
+		scope = new SessionScope();
 		installEditor(ctx);
 		scheduleInstall(ctx);
 	});
@@ -162,7 +166,7 @@ export function registerDoubleEscClear(pi: ExtensionAPI): void {
 		scheduleInstall(ctx);
 	});
 	pi.on("session_shutdown", () => {
-		if (installTimer) clearTimeout(installTimer);
+		scope.dispose();
 		installTimer = undefined;
 		hideHint();
 	});

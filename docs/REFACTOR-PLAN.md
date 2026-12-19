@@ -41,6 +41,14 @@
 
 Gate：先验证 `/reload` 是否真的以 `reason: "reload"` 触发 `session_shutdown`；否则方案重做。
 
+### 实施进度（2026-12-19）
+
+- Gate 通过：`SessionShutdownEvent.reason` 联合类型含 `reload`；`AgentSessionRuntime.teardownCurrent` 对 new / resume / fork / quit / reload 都发 `session_shutdown`。
+- 新增 `extensions/runtime/owner.ts`：`SessionScope`（timer / interval / onDispose，dispose 后新调度为 no-op）+ `RuntimeOwner`（收集 `pi.on` 退订；`beginSession` / `endSession(reason)`；reload / quit 整层释放）。7 个单测。
+- `extensions/index.ts` 最先安装 owner，并注册 `session_start` / `session_shutdown` 两个 handler。
+- 首片迁移：`esc-steer`、`double-esc-clear` 的裸 `setTimeout` / `clearTimeout` 全部换成 `SessionScope.timer`；`session_start` 重置 scope，`session_shutdown` dispose。两文件已无裸 timer 调用。
+- 剩余：statusline、footer、working-message、compact-thinking、renderer 等约 20 个文件；`pi.on` 退订迁移待逐 feature 接入 `RuntimeOwner.on`。
+
 ## P2 单一路径（完成，`59a9a60`）
 
 硬删除而非开关翻转：`isPublicToolRendererTool()`、3 个环境开关、`publicPath` 分支、`installGlobalToolRendering` 原型补丁全部移除；渲染只走公开 `registerToolRenderer` 解析器。`renderShell: "self"` 恒成立，展开卡片用 `Box(1,0)` + `Spacer(1)` 在 `ccstyle-tool.ts` 内补背景，标题行自己补同色满宽。`installDefaultMode` 只剩所有权 token + shutdown 清动画；唯一保留的原型补丁是 `installToolExpandedBackground`（非 self 工具）。测试统一经 `tests/helpers/public-tool.ts` 的 `publicToolDefinition()` 构造生产等价组件。

@@ -8,13 +8,13 @@
 
 - 版本 `2.0.0`（tag `v2.0.0`，npm latest 2.0.0）。本地 `main` 到 `754fe54`（merge upstream `41431d8`，v1.0.26–v1.0.27），未 push；P2 单渲染路径（`59a9a60`）、P3 compact 拆分（`3426628` → `2f26488`）、P4 验收（`936cb9a`）均已完成。
 - 工作区：P0 文档 + 上游漂移巡检 + Windows 子集已提交 `72646a7`；P1 Runtime owner 层（`extensions/runtime/owner.ts` + 首片迁移）待提交。两个新 workflow（`upstream-drift.yml`、`ci.yml` 的 windows job）要 push 后才会真正跑。
-- 最近全量 CI：1078 tests / 1077 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过；`npm pack` 149 文件 / ~655 kB。
+- 最近全量 CI：1079 tests / 1078 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过；`npm pack` 149 文件 / ~655 kB。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
-- 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收；`docs/REFACTOR-PLAN.md` 的 P0、P2、P3、P4；P1 Runtime 所有权层 2.1.0 已开工（owner + 首片迁移）。
+- 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收；`docs/REFACTOR-PLAN.md` 的 P0、P2、P3、P4；P1 Runtime 所有权层 2.1.0 已开工（owner + 两片迁移）。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
 - 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。
 - 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、P1 Runtime owner 层剩余迁移（首片已完成）；执行顺序 14 已由 P2 完成。
-- 下一步：P1 Runtime owner 层剩余迁移（statusline / footer / working-message / compact-thinking / renderer，逐 feature 接 `RuntimeOwner.on`）；P0 分发（piindex.dev 收录 issue + 3 个 awesome-pi 列表 PR）待批准。
+- 下一步：P1 Runtime owner 层剩余迁移（statusline / footer / snapshot-git / compact-thinking / renderer，逐 feature 接 `RuntimeOwner.on`）；P0 分发（piindex.dev 收录 issue + 3 个 awesome-pi 列表 PR）待批准。
 
 ## 1. 用户偏好与授权
 
@@ -59,11 +59,11 @@
 
 ### 门禁
 
-- `npm run ci` = biome + tsc + node --test；当前 1078 tests / 1077 pass / 1 skip。
+- `npm run ci` = biome + tsc + node --test；当前 1079 tests / 1078 pass / 1 skip。
 - golden 37/37；`bench:check` 通过（1.8x 容差）。
 - 2.0.0 已删 legacy 原型补丁路径，渲染测试统一走公开 `registerToolRenderer`；`tests/public-render-golden.test.ts` 与 `tests/public-renderer-matrix.test.ts` 覆盖宽度/展开/mode。
 - `npm run drift:check`：按 `PATCH_BETS.source` 抓 npm 最新 pi tag 的 7 个上游文件，sha256 对比 `scripts/upstream-drift-baseline.json`；3 条伪 source（transcript-gutter / editor-factory / write-ownership）列为 MANUAL。`.github/workflows/upstream-drift.yml` 每周一 03:23 UTC 跑，漂移退出码 1。
-- `npm run test:windows`：39 个纯逻辑测试文件（344 例）跑 `windows-latest`，名单在 `tests/windows-subset.json`；git / 剪贴板 / tmux / 符号链接类用例仍只在 Linux 跑。CI job 名 `windows`，与 `test` / `peer-latest` / `perf` 并列。
+- `npm run test:windows`：39 个纯逻辑测试文件（345 例）跑 `windows-latest`，名单在 `tests/windows-subset.json`；git / 剪贴板 / tmux / 符号链接类用例仍只在 Linux 跑。CI job 名 `windows`，与 `test` / `peer-latest` / `perf` 并列。
 
 ## 3. 已完成
 

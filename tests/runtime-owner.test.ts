@@ -128,3 +128,17 @@ test("installRuntimeOwner: 安装后 runtimeOwner() 返回同一实例", () => {
 	const installed = installRuntimeOwner(api);
 	assert.equal(runtimeOwner(), installed);
 });
+
+test("factory scope: 跨会话保留，reload 时释放", () => {
+	const { api } = fakePi();
+	const owner = new RuntimeOwner(api);
+	const factoryScope = owner.factory();
+	factoryScope.timer(() => {}, 60_000);
+
+	owner.endSession("new");
+	assert.equal(factoryScope.disposed, false);
+	assert.equal(owner.factory(), factoryScope);
+
+	owner.endSession("reload");
+	assert.equal(factoryScope.disposed, true);
+});

@@ -44,10 +44,13 @@ Gate：先验证 `/reload` 是否真的以 `reason: "reload"` 触发 `session_sh
 ### 实施进度（2026-12-19）
 
 - Gate 通过：`SessionShutdownEvent.reason` 联合类型含 `reload`；`AgentSessionRuntime.teardownCurrent` 对 new / resume / fork / quit / reload 都发 `session_shutdown`。
-- 新增 `extensions/runtime/owner.ts`：`SessionScope`（timer / interval / onDispose，dispose 后新调度为 no-op）+ `RuntimeOwner`（收集 `pi.on` 退订；`beginSession` / `endSession(reason)`；reload / quit 整层释放）。7 个单测。
+- 新增 `extensions/runtime/owner.ts`：`SessionScope`（timer / interval / onDispose，dispose 后新调度为 no-op）+ `RuntimeOwner`（收集 `pi.on` 退订；`factory()` 工厂级资源域；`beginSession` / `endSession(reason)`；reload / quit 整层释放）。8 个单测。
 - `extensions/index.ts` 最先安装 owner，并注册 `session_start` / `session_shutdown` 两个 handler。
 - 首片迁移：`esc-steer`、`double-esc-clear` 的裸 `setTimeout` / `clearTimeout` 全部换成 `SessionScope.timer`；`session_start` 重置 scope，`session_shutdown` dispose。两文件已无裸 timer 调用。
-- 剩余：statusline、footer、working-message、compact-thinking、renderer 等约 20 个文件；`pi.on` 退订迁移待逐 feature 接入 `RuntimeOwner.on`。
+- 第二片迁移：`working-message` 的 5 处裸 timer 收口——心跳（1s）与 stall watchdog（250ms）进 `factory()` 域（跨会话保留、reload 释放）；completion / thought 状态 / 同帧刷新进会话 scope。文件内仅剩 Loader 原型对宿主 `intervalId` 的 `clearTimeout`。
+- 真实 TUI 验证（2026-12-19）：有字草稿双 Esc 清空、esc-steer 中断后续发排队消息、`!` bash 模式 Esc 取消、空闲 Esc 均正常。
+- 计数：`pi.on` 89（含 owner 2 个）；裸 timer 35 → 27（`esc-steer` / `double-esc-clear` −4，`working-message` −5，owner 内部 +1）。
+- 剩余：statusline、footer、snapshot-git、compact-thinking、renderer 等约 18 个文件；`pi.on` 退订迁移待逐 feature 接入 `RuntimeOwner.on`。
 
 ## P2 单一路径（完成，`59a9a60`）
 

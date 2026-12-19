@@ -126,6 +126,7 @@ export class SessionScope {
 export class RuntimeOwner {
 	private readonly pi: SubscriptionApi;
 	private readonly unsubscribes = new Set<() => void>();
+	private factoryScope: SessionScope | null = null;
 	private current: SessionScope | null = null;
 	private _disposed = false;
 
@@ -146,6 +147,14 @@ export class RuntimeOwner {
 		};
 		this.unsubscribes.add(tracked);
 		return tracked;
+	}
+
+	/** 工厂级资源域：跨会话保留，/reload 或 quit 时整层释放。 */
+	factory(): SessionScope {
+		if (!this.factoryScope || this.factoryScope.disposed) {
+			this.factoryScope = new SessionScope();
+		}
+		return this.factoryScope;
 	}
 
 	session(): SessionScope {
@@ -171,6 +180,8 @@ export class RuntimeOwner {
 	disposeAll(): void {
 		if (this._disposed) return;
 		this._disposed = true;
+		this.factoryScope?.dispose();
+		this.factoryScope = null;
 		this.current?.dispose();
 		this.current = null;
 		for (const unsubscribe of [...this.unsubscribes]) unsubscribe();

@@ -1,6 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Loader, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { config } from "../../config/config.ts";
+import { runtimeOwner, SessionScope, type TimerHandle } from "../../runtime/owner.ts";
 import { formatDuration, formatTokens } from "../../utils/format.ts";
 import { interruptShortcutText } from "../../utils/key-hints.ts";
 import { createTokenSmoother } from "../../utils/token-smoothing.ts";
@@ -185,10 +186,6 @@ const OB_FRAMES = [...SPINNER_CHARS, ...[...SPINNER_CHARS].reverse()];
 let shimmerOriginMs = 0;
 let sharedGlyphFrame = 0;
 
-function unrefTimer(timer: ReturnType<typeof setTimeout> | null | undefined): void {
-	(timer as any)?.unref?.();
-}
-
 function stopLoaderIfUiStopped(loader: any): boolean {
 	if (!loader?.ui || !(loader.ui as any).stopped) return false;
 	loader.stop?.();
@@ -305,13 +302,15 @@ export default function (pi: ExtensionAPI): void {
 	const spinnerEnabled = spinnerModuleEnabled();
 	logSpinnerInstall({ spinnerEnabled });
 	if (!spinnerEnabled) return;
+	const factoryScope = runtimeOwner().factory();
 	// 0 = 尚未绑定会话（例如 project-trust 预检阶段的工厂实例）。
 	// 只有在 session_start 时才领代际，见 spinner-ticker.ts 的说明。
 	let tickerGeneration = 0;
 	let agentStartTime = 0;
 	let turnStartTime = 0;
-	let completionTimer: ReturnType<typeof setTimeout> | null = null;
-	let thoughtStatusTimer: ReturnType<typeof setTimeout> | null = null;
+	let scope = new SessionScope();
+	let completionTimer: TimerHandle | null = null;
+	let thoughtStatusTimer: TimerHandle | null = null;
 	let currentVerb = "";
 	let responseLength = 0;
 	let responseTextBlockLengths: number[] = [];
@@ -403,9 +402,9 @@ export default function (pi: ExtensionAPI): void {
 	}
 
 	const installedAt = Date.now();
-	const heartbeatTimer = setInterval(() => {
+	const heartbeatTimer = factoryScope.interval(() => {
 		if (tickerGeneration !== 0 && isStaleTickerGeneration(tickerGeneration)) {
-			clearInterval(heartbeatTimer);
+			heartbeatTimer.clear();
 			return;
 		}
 		const now = Date.now();
@@ -471,12 +470,11 @@ export default function (pi: ExtensionAPI): void {
 		heartbeatPrev.errors = tickErrors;
 		heartbeatPrev.loaderUpdates = loaderDebugStats.updates;
 	}, 1_000);
-	unrefTimer(heartbeatTimer);
 
 	// 独立 watchdog：即使 shimmer 订阅已经死掉，也能记下停摆时的工作态。
-	const stallTimer = setInterval(() => {
+	const stallTimer = factoryScope.interval(() => {
 		if (tickerGeneration !== 0 && isStaleTickerGeneration(tickerGeneration)) {
-			clearInterval(stallTimer);
+			stallTimer.clear();
 			return;
 		}
 		if (!turnActive) {
@@ -501,7 +499,6 @@ export default function (pi: ExtensionAPI): void {
 			debugState({ reason: noSubscription ? "no-subscription" : "tick-gap", gapMs: gap }),
 		);
 	}, 250);
-	unrefTimer(stallTimer);
 	// ------------------------------------------------------------------------
 
 	function tokenCount(): number {
@@ -750,17 +747,13 @@ export default function (pi: ExtensionAPI): void {
 	}
 
 	function clearCompletionTimer(): void {
-		if (completionTimer) {
-			clearTimeout(completionTimer);
-			completionTimer = null;
-		}
+		completionTimer?.clear();
+		completionTimer = null;
 	}
 
 	function clearThoughtStatusTimer(): void {
-		if (thoughtStatusTimer) {
-			clearTimeout(thoughtStatusTimer);
-			thoughtStatusTimer = null;
-		}
+		thoughtStatusTimer?.clear();
+		thoughtStatusTimer = null;
 	}
 
 	function scheduleThoughtStatusClear(): void {
@@ -773,7 +766,7 @@ export default function (pi: ExtensionAPI): void {
 			else if (!completionTimer) restoreDefaultWorkingMessage();
 			return;
 		}
-		thoughtStatusTimer = setTimeout(() => {
+		thoughtStatusTimer = scope.timer(() => {
 			thoughtStatusTimer = null;
 			if (typeof thinkingStatus !== "number") return;
 			if (Date.now() - thoughtForSetAt < THOUGHT_DISPLAY_MS) {
@@ -784,7 +777,6 @@ export default function (pi: ExtensionAPI): void {
 			if (turnActive) syncWorkingMessage(true);
 			else if (!completionTimer) restoreDefaultWorkingMessage();
 		}, remaining);
-		unrefTimer(thoughtStatusTimer);
 	}
 
 	function clearDisplay(): void {
@@ -825,6 +817,8 @@ export default function (pi: ExtensionAPI): void {
 	});
 
 	pi.on("session_start", async (_event, ctx) => {
+		scope.dispose();
+		scope = new SessionScope();
 		tickerGeneration = claimTickerGeneration();
 		activeCtx = ctx as typeof activeCtx;
 		startupProgress = true;
@@ -985,8 +979,7 @@ export default function (pi: ExtensionAPI): void {
 			syncWorkingMessage(true);
 			rescheduleRefreshLoop();
 			// Same-frame ordering: ensure footer updates even if pi rendered first.
-			const timer = setTimeout(() => syncWorkingMessage(true), 0);
-			unrefTimer(timer);
+			scope.timer(() => syncWorkingMessage(true), 0);
 			return;
 		}
 
@@ -1061,13 +1054,12 @@ export default function (pi: ExtensionAPI): void {
 			} catch {
 				/* noop */
 			}
-			completionTimer = setTimeout(() => {
+			completionTimer = scope.timer(() => {
 				completionTimer = null;
 				if (activeTurnId !== turnId) return;
 				debugEvent("completion_restore");
 				restoreDefaultWorkingMessage();
 			}, TURN_COMPLETION_MS);
-			unrefTimer(completionTimer);
 		} else if (typeof thinkingStatus !== "number") {
 			restoreDefaultWorkingMessage();
 		}
@@ -1095,6 +1087,7 @@ export default function (pi: ExtensionAPI): void {
 		clearCompletionTimer();
 		clearThoughtStatusTimer();
 		clearDisplay();
+		scope.dispose();
 		activeCtx = null;
 	});
 }

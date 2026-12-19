@@ -18,6 +18,7 @@ import {
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { runtimeOwner, type TimerHandle } from "../../runtime/owner.ts";
 import { stripAnsi } from "../../utils/ansi-text.ts";
 import { shortenCwd } from "../../utils/format.ts";
 import { createCompactionLimitCache } from "../shell/footer.ts";
@@ -137,6 +138,7 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 		},
 	});
 
+	const factoryScope = runtimeOwner().factory();
 	let stopPoller: GitPoller | null = null;
 	let unsubscribeBranch: (() => void) | null = null;
 	// 当前会话的 poller（工具结束事件驱动刷新用；session 切换时更新）。
@@ -146,7 +148,7 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 	// agent_end 之后仍可能有重试/恢复/排队续跑，因此不能在 turn_end / agent_end 停表。
 	let rerenderCurrent: (() => void) | null = null;
 	let turnStartedAt: number | null = null;
-	let turnTicker: ReturnType<typeof setInterval> | null = null;
+	let turnTicker: TimerHandle | null = null;
 	// 用量累计只在会话叶子变化时重算：run timer 每秒重绘，不能再每秒扫全分支。
 	let usageCache: UsageCache | null = null;
 	// ctx.getContextUsage() 会重建 session projection 并扫全消息；按叶子 + 模型缓存，
@@ -163,12 +165,12 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 	// 状态栏配置只在启动/命令写入/文件变化时读，渲染路径不碰文件。
 	let renderConfig: ReturnType<typeof readStatuslineConfig> | null = null;
 	let stopConfigWatcher: (() => void) | null = null;
-	let configWatcherTimer: ReturnType<typeof setTimeout> | null = null;
+	let configWatcherTimer: TimerHandle | null = null;
 	/** 文件监听 debounce 的代数：竞态时只认最新一拍，防旧定时器覆盖新配置。 */
 	let watcherGeneration = 0;
 
 	const stopConfigWatch = (): void => {
-		if (configWatcherTimer) clearTimeout(configWatcherTimer);
+		configWatcherTimer?.clear();
 		configWatcherTimer = null;
 		stopConfigWatcher?.();
 		stopConfigWatcher = null;
@@ -183,9 +185,9 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 		try {
 			const watcher = watch(directory, { persistent: false }, (_event, changed) => {
 				if (changed && changed.toString() !== fileName) return;
-				if (configWatcherTimer) clearTimeout(configWatcherTimer);
+				configWatcherTimer?.clear();
 				const generation = ++watcherGeneration;
-				configWatcherTimer = setTimeout(() => {
+				configWatcherTimer = factoryScope.timer(() => {
 					configWatcherTimer = null;
 					// generation guard：两个事件快速连续触发的 debounce 里，旧定时器
 					// 若侥幸没被 clearTimeout 掉（边界时序），不得覆盖新代写入的配置。
@@ -197,7 +199,6 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 						// ignore
 					}
 				}, 120);
-				configWatcherTimer.unref?.();
 			});
 			watcher.unref?.();
 			stopConfigWatcher = () => watcher.close();
@@ -208,19 +209,18 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 	};
 
 	const stopTurnTicker = () => {
-		if (turnTicker) clearInterval(turnTicker);
+		turnTicker?.clear();
 		turnTicker = null;
 	};
 	const startTurnTicker = () => {
 		if (!rerenderCurrent || turnTicker) return;
-		turnTicker = setInterval(() => {
+		turnTicker = factoryScope.interval(() => {
 			try {
 				rerenderCurrent?.();
 			} catch {
 				// ignore
 			}
 		}, 1_000);
-		turnTicker.unref?.();
 	};
 	const finishTurn = () => {
 		turnStartedAt = null;

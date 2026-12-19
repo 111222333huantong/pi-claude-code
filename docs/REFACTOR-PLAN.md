@@ -49,9 +49,10 @@ Gate：先验证 `/reload` 是否真的以 `reason: "reload"` 触发 `session_sh
 - 首片迁移：`esc-steer`、`double-esc-clear` 的裸 `setTimeout` / `clearTimeout` 全部换成 `SessionScope.timer`；`session_start` 重置 scope，`session_shutdown` dispose。两文件已无裸 timer 调用。
 - 第二片迁移：`working-message` 的 5 处裸 timer 收口——心跳（1s）与 stall watchdog（250ms）进 `factory()` 域（跨会话保留、reload 释放）；completion / thought 状态 / 同帧刷新进会话 scope。文件内仅剩 Loader 原型对宿主 `intervalId` 的 `clearTimeout`。
 - 第三片迁移：`footer` 的组件级 3 处 timer 收口——git 轮询链、usage 轮询、MCP 轮询进组件私有 `SessionScope`，`dispose()` 一次释放，替代 3 个裸 `clearTimeout` / `clearInterval`。
+- 第四片迁移：`statusline` 的 run 计时 ticker 与配置 watch debounce 进 `factory()` 域，显式 stop 改为 handle.clear()；文件监听自身 `unref` 保留。
 - 真实 TUI 验证（2026-12-19）：有字草稿双 Esc 清空、esc-steer 中断后续发排队消息、`!` bash 模式 Esc 取消、空闲 Esc 均正常。
-- 计数：`pi.on` 89（含 owner 2 个）；裸 timer 35 → 24（`esc-steer` / `double-esc-clear` −4，`working-message` −5，`footer` −3，owner 内部 +1）。
-- 剩余：statusline、snapshot-git、compact-thinking、renderer 等约 17 个文件；`pi.on` 退订迁移待逐 feature 接入 `RuntimeOwner.on`。
+- 计数：`pi.on` 89（含 owner 2 个）；裸 timer 35 → 22（`esc-steer` / `double-esc-clear` −4，`working-message` −5，`footer` −3，`statusline` −2，owner 内部 +1）。
+- 剩余：snapshot-git、compact-thinking、renderer、spinner-ticker 等约 16 个文件；`pi.on` 退订迁移待逐 feature 接入 `RuntimeOwner.on`。
 
 ## P2 单一路径（完成，`59a9a60`）
 

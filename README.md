@@ -14,6 +14,10 @@
 > 把 Claude Code 的终端观感搬进 Pi：工具卡与折叠、rich diff、compact 紧凑模式、
 > 两行状态栏和六套主题。不新增内置工具，装完 `/reload` 即用。
 
+> **这是 TUI 渲染扩展，不是 Claude 订阅 provider。** 同名的
+> [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code)
+> 负责 Claude Pro/Max 登录转发，与本包无关；本包只改渲染，不发请求、不碰凭据。
+
 **为什么装它**
 
 - **工具输出不再刷屏**：Read / Bash / Edit / Write 收敛成一行摘要，长输出显示
@@ -23,8 +27,11 @@
 - **两种密度**：`on` 宽松卡片、`compact` 紧凑回合视图，`off` 一键还原原生渲染。
 - **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
   会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
+- **敢让 agent 改代码**：`/rewind` 在每回合首次 `edit`/`write` 前把文件存进
+  shadow git（不动你的 `.git`），可把代码恢复到任一用户回合之前，对话同时截断
+  并把原文回填编辑器。
 - **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
-  session / subagent、`/rewind` 回滚代码与对话。
+  session / subagent。
 
 ## 安装
 
@@ -62,6 +69,8 @@ npm install pi-claude-code
 
 <p align="center"><img src="./assets/readme/context-dialog.webp" alt="Context Usage 弹框：8 个 part 行，token/百分比右对齐，底部提示 ↑↓ select · Click / Enter to preview · [esc] close" width="70%"></p>
 
+**`/rewind`**：列出最近 20 个用户回合；选「代码+对话」后文件回到该回合开始前，对话截断并把原文回填编辑器（`rewindCodeSnapshots: false` 可关代码快照）。
+
 ## 功能
 
 | 功能                  | 说明                                                                            | 入口                                            |
@@ -80,7 +89,7 @@ npm install pi-claude-code
 | 状态栏（上游）            | 显示：模型、上下文、缓存、费用、本次对话累计 token、git并适配 @narumitw/pi-usage 实时显示额度；git/缓存/token 图标可关 Nerd Font | `/ccstyle`（关掉 `/statusline` 后生效） |
 | 主题                  | 随包提供 CC Dark / CC Light / CC Dark HC / CC Light HC / Catppuccin Mocha / Catppuccin Latte 六套主题      | `/settings` → Theme                             |
 
-> 本包 fork 自 [`minuque/pi-cc-extensions`](https://github.com/minuque/pi-cc-extensions)（MIT），状态栏及后续改动由本 fork 维护。
+> 与上游的关系、能力差异见[「与上游的关系」](#与上游的关系)。
 
 `on` / `compact` 两种模式的渲染样例：[默认模式](./docs/tool-render-examples-default.md) · [紧凑模式](./docs/tool-render-examples-compact.md)
 
@@ -220,6 +229,20 @@ Linux 上扩展接管 Ctrl+V（`[Image N]` + image 附件）；Windows/macOS 用
 | `npm:@juicesharp/rpiv-ask-user-question` | 模型拿不准时向你提问的选择题面板                 |
 
 > **与 `@arhen/pi-core-subagent` 同屏**：`subagent` 派生调用保留对方自带的计划图渲染（人名标题，无 UUID）；`subagent_status/result/await/reply/steer/cancel` 走本包工具卡（`runId` 短 ID + 人名 taskId）。对方的 live widget 在编辑器上方、`/subagents peek` 按需查看，无底部常驻面板。注意：`@tintinweb/pi-tasks` 的 `TaskExecute` 只认 tintinweb 私有 RPC，换 arhen 后降级（任务跟踪照常，派发改口头指令）。用户中断（esc）的工具等待会收敛为 dim 色 `Operation aborted`，不再复读原文。
+
+## 与上游的关系
+
+本包 fork 自 [`minuque/pi-cc-extensions`](https://github.com/minuque/pi-cc-extensions)（MIT）。
+上游的渲染能力都在；本 fork 额外维护下列部分，2.0 的重构与性能工作也只发生在这里。
+
+| 能力 | 本包 `pi-claude-code` | 上游 `pi-cc-extensions` |
+| --- | --- | --- |
+| 代码回滚 | `/rewind` shadow-git 快照 + 对话截断 | 无 |
+| 状态栏 | 两行纯文本 `/statusline`，独立 `~/.pi/agent/statusline.json` | 单行样式，走 `/ccstyle` |
+| 主题 | 6 套（CC 4 套 + Catppuccin Mocha / Latte） | 4 套 CC 主题 |
+| 精简 | 已删表格复制、mermaid 方言增强、OSC8 路径链接，交给 pi 原生 | 仍包含 |
+
+两者 patch 同一批渲染组件，**不能同装**；详见[「与其他 UI 扩展共存」](#与其他-ui-扩展共存)。
 
 ## 参与
 

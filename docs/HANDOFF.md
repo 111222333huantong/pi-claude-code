@@ -1,20 +1,20 @@
 # pi-claude-code 2.0 交接文档
 
-> 生成：2026-12-12，最近更新：2026-12-17（2.0.0 发布：优化 01–11、P0 安全网、`/reload` 泄漏修复、P2 单渲染路径、P3 compact 拆分、P4 验收）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
+> 生成：2026-12-12，最近更新：2026-12-19（合 upstream `41431d8` v1.0.26–v1.0.27；README 首屏、GitHub Release 补齐；新增上游漂移巡检与 Windows 测试子集）。对话过长，切窗口前先读这份 + `git log --oneline -6`。
 > 仓库：`/home/wjr/pi-fork/pi-cc-extensions`（Pi cwd 同此）。
 > 包/仓库：`pi-claude-code`，`git@github.com:111222333huantong/pi-claude-code.git`。
 
 ## 0. 30 秒现状
 
-- 版本 `2.0.0`（已打 tag `v2.0.0`，npm latest 2.0.0）。本地提交基于 `7128778`，全部基于 `main`；P2 单渲染路径（`59a9a60`）、P3 compact 拆分（`3426628` → `2f26488`）、P4 验收（`936cb9a`）均已完成。
-- 工作区干净。
-- 最近全量 CI：1058 tests / 1057 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过；`npm pack` 149 文件 / 653.1 kB。
+- 版本 `2.0.0`（tag `v2.0.0`，npm latest 2.0.0）。本地 `main` 到 `754fe54`（merge upstream `41431d8`，v1.0.26–v1.0.27），未 push；P2 单渲染路径（`59a9a60`）、P3 compact 拆分（`3426628` → `2f26488`）、P4 验收（`936cb9a`）均已完成。
+- 工作区：P0 文档（README / README.en / HANDOFF）+ 上游漂移巡检 + Windows 测试子集未提交；扩展代码未动。两个新 workflow（`upstream-drift.yml`、`ci.yml` 的 windows job）要 push 后才会真正跑。
+- 最近全量 CI：1071 tests / 1070 pass / 1 skip / 0 fail；golden 37/37；`bench:check` 通过；`npm pack` 149 文件 / ~655 kB。
 - 当前用户配置：`mode=on`，`~/.pi/agent/pi-cc-extensions.json` sha256 `e4b20c4e6321fff7b2f1373e79eaef4a16a1acd94c3e16be17fd9a8c7edef87d`。
 - 已完成：`docs/OPTIMIZATION-PLAN.md` 执行顺序 01–11（A1–A5、B1–B5、C1–C3）+ 第 10 项 2.0 验收；`docs/REFACTOR-PLAN.md` 的 P0、P2、P3、P4（P1 Runtime 所有权层推迟到 2.1.0）。
 - C4 已测量并决定不改：扫描是事件驱动、非每帧，9,002 节点全树 0.605/0.927ms（`npm run bench:compact`）。
 - 执行顺序 13 已定位并修完本扩展侧：`/reload` 增长 3.5 MB/次 → 0.146（`-ne` 仅本扩展）/ 0.171（干净 agent dir，无 `-ne`）。两处根因：`loaded-stats` 用 `DefaultResourceLoader` 默认值会 jiti 加载全部扩展模块（改 `noExtensions: true` + `packageManager.resolve()`）；`compact-thinking` 的 `updateContent` 包装器在 shutdown 时被外层包装挡住（`unwrapCompactThinkingPrototype()`）。
 - 未做：执行顺序 12 的常驻索引部分（C4 已测量并决定不建）、P1 Runtime owner 层（推迟 2.1.0）；执行顺序 14 已由 P2 完成。
-- 下一步：2.1.0 时再评估 P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 86 处 `pi.on` + 34 处 timer）。
+- 下一步：P0 分发（piindex.dev 收录 issue + 3 个 awesome-pi 列表 PR）；2.1.0 再评估 P1 Runtime owner 层（`runtime.on` / `runtime.timer` 收口 88 处 `pi.on` + 56 处 timer）。
 
 ## 1. 用户偏好与授权
 
@@ -42,9 +42,9 @@
 
 ### 版本 / 发布
 
-- npm：1.8.0；last-day 27 / last-week 262 / last-month 1950。
-- pi-package-index：5,250 包，rank 866，categories 空。
-- GitHub：1 star，0 releases。
+- npm：2.0.0（2026-12-17）；last-day 261 / last-week 515 / last-month 1,536。
+- pi-package-index：`categories` 对全部包为空（索引未填充），不是本包问题；30 天下载 pi-open-tui 29.7K、上游 14.3K、本包 1.3–1.5K。
+- GitHub：1 star，0 release（此前 `gh release list` 误查了 upstream）；2026-12-19 已建 v1.8.0 与 v2.0.0。v1.9.0 缺 tag 且提交未 push，暂缺。
 - 上游 minuque/pi-cc-extensions：166 stars，v1.0.26；#115 git 泄漏（本地已加固）、#114 footer sub（已修）、#108 compact 残帧（未复现）。
 
 ### 环境
@@ -59,9 +59,11 @@
 
 ### 门禁
 
-- `npm run ci` = biome + tsc + node --test；当前 1094/1093/1skip。
+- `npm run ci` = biome + tsc + node --test；当前 1071 tests / 1070 pass / 1 skip。
 - golden 37/37；`bench:check` 通过（1.8x 容差）。
-- 测试默认走旧补丁路径（`NODE_TEST_CONTEXT`）；公共路径由 `tests/public-render-golden.test.ts` 逐场景对比两条路径的实时输出，`tests/public-renderer-matrix.test.ts` 覆盖宽度/展开/mode。
+- 2.0.0 已删 legacy 原型补丁路径，渲染测试统一走公开 `registerToolRenderer`；`tests/public-render-golden.test.ts` 与 `tests/public-renderer-matrix.test.ts` 覆盖宽度/展开/mode。
+- `npm run drift:check`：按 `PATCH_BETS.source` 抓 npm 最新 pi tag 的 7 个上游文件，sha256 对比 `scripts/upstream-drift-baseline.json`；3 条伪 source（transcript-gutter / editor-factory / write-ownership）列为 MANUAL。`.github/workflows/upstream-drift.yml` 每周一 03:23 UTC 跑，漂移退出码 1。
+- `npm run test:windows`：38 个纯逻辑测试文件（337 例）跑 `windows-latest`，名单在 `tests/windows-subset.json`；git / 剪贴板 / tmux / 符号链接类用例仍只在 Linux 跑。CI job 名 `windows`，与 `test` / `peer-latest` / `perf` 并列。
 
 ## 3. 已完成
 
@@ -250,7 +252,7 @@ hash：cwd sha1 前 16 位。
 ## 9. 发布：2.0.0
 
 - E1 GitHub Release + tag。
-- E2 pi-package-index categories PR（现为空，筛选不可见）。
+- E2 改为：向 piindex.dev（curated，走 issue）与 3 个 awesome-pi 列表提收录；pi-package-index 的 categories 由索引方统一为空，无需 PR。
 - E4 README 首屏（badges/GIF/对比表/EN 对齐）；描述改 fullscreen + checkpoints。
 - E5 双周节奏；发布周下载约 3.9x（857 vs 219）。
 - 指标同上。

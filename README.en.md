@@ -15,6 +15,11 @@
 > a compact turn view, a two-line statusline and six themes. No extra built-in
 > tools — install and `/reload`.
 
+> **This is a TUI renderer, not a Claude subscription provider.** The
+> [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code)
+> project handles Claude Pro/Max login; this package only changes rendering and
+> never sends requests or touches credentials.
+
 **Why install it**
 
 - **Tool output stops flooding the screen**: Read / Bash / Edit / Write collapse to
@@ -27,8 +32,12 @@
 - **Long sessions stay fast**: context usage, session tokens and git stats are all
   event-driven caches, not per-frame session walks — Pi stays smooth after hours
   (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
-- **Small conveniences**: `/context` breakdown, `/loaded` resource inventory,
-  `@` references to past sessions / subagents, and `/rewind` code + conversation rollback.
+- **Safe to let the agent edit code**: `/rewind` snapshots files into a shadow git
+  repo (never touches your `.git`) before the first `edit`/`write` of each turn;
+  restore code to any earlier user turn, truncate the conversation and refill the
+  original prompt.
+- **Small conveniences**: `/context` breakdown, `/loaded` resource inventory and
+  `@` references to past sessions / subagents.
 
 ## Install
 
@@ -67,6 +76,8 @@ header reports the group's **total time**, each row its output volume (`12 lines
 
 <p align="center"><img src="./assets/readme/context-dialog.webp" alt="Context Usage dialog: eight part rows with right-aligned token/percentage columns and the footer hint ↑↓ select · Click / Enter to preview · [esc] close" width="70%"></p>
 
+**`/rewind`**: lists the last 20 user turns; pick "code + conversation" to restore files to before that turn, truncate the conversation and refill the original prompt (`rewindCodeSnapshots: false` disables code snapshots).
+
 ## Features
 
 | Feature                     | Description                                                                               | Entry point                                     |
@@ -84,7 +95,7 @@ header reports the group's **total time**, each row its output volume (`12 lines
 | Status bar (upstream)       | Shows model, context, cache, cost, the conversation token total, and git; also works with `@narumitw/pi-usage` for live quota. Git/cache/token Nerd Font icons can be turned off | `/ccstyle` (applies when `/statusline` is off)                                      |
 | Theme                       | Bundled CC Dark / CC Light / CC Dark HC / CC Light HC / Catppuccin Mocha / Catppuccin Latte themes                   | `/settings` → Theme                             |
 
-> Forked from [`minuque/pi-cc-extensions`](https://github.com/minuque/pi-cc-extensions) (MIT); the statusline and later changes are maintained in this fork.
+> See [Relationship to upstream](#relationship-to-upstream) for what this fork adds.
 
 Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-examples-default.md) · [compact](./docs/tool-render-examples-compact.md)
 
@@ -238,6 +249,22 @@ C: drive. On Linux the extension handles Ctrl+V (`[Image N]` + image attachment)
 | `git:github.com/DietrichGebert/ponytail` | Lazy-mode coding: forces the simplest working solution       |
 
 > **Sharing the screen with `@arhen/pi-core-subagent`**: `subagent` spawns keep their built-in plan-graph rendering (human names, no UUIDs); `subagent_status/result/await/reply/steer/cancel` use this package's tool cards (short `runId` + human `taskId`). Its live widget sits above the editor and `/subagents peek` is on demand — no bottom-docked panel. Note: `@tintinweb/pi-tasks`' `TaskExecute` only speaks tintinweb's private RPC and degrades with arhen (tracking works, dispatch verbally). User-aborted tool waits collapse into a dim `Operation aborted` instead of echoing the raw message.
+
+## Relationship to upstream
+
+Forked from [`minuque/pi-cc-extensions`](https://github.com/minuque/pi-cc-extensions) (MIT).
+All upstream rendering features are included; this fork maintains the parts below,
+and the 2.0 refactor and performance work only happened here.
+
+| Capability | This package (`pi-claude-code`) | Upstream (`pi-cc-extensions`) |
+| --- | --- | --- |
+| Code rollback | `/rewind` shadow-git snapshots + conversation truncation | None |
+| Statusline | Two-line plain-text `/statusline` with its own `~/.pi/agent/statusline.json` | Single-line style via `/ccstyle` |
+| Themes | 6 (4 CC themes + Catppuccin Mocha / Latte) | 4 CC themes |
+| Trimming | Table copy, mermaid dialect enhance and OSC8 path links removed in favour of Pi natives | Still included |
+
+They patch the same renderer components, so **do not install both**; see
+*Coexisting with other UI extensions* above.
 
 ## Contributing
 

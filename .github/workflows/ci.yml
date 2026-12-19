@@ -61,6 +61,24 @@ jobs:
         continue-on-error: true
         run: npm run coverage
 
+  # Windows 只跑跨平台子集：git / 剪贴板 / tmux / 符号链接类用例仍只在 Linux 跑。
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.19.0"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Unit tests (cross-platform subset)
+        run: npm run test:windows
+
   # 上游发布新版本后立即跑一遍：补丁依赖 Pi 内部接口，漂移要在升级前发现。
   peer-latest:
     runs-on: ubuntu-latest

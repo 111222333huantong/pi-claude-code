@@ -1,0 +1,13 @@
+{
+	"ref": "v1.10.0",
+	"generatedAt": "2026-12-19T05:06:48.118Z",
+	"files": {
+		"packages/coding-agent/src/modes/interactive/components/tool-execution.ts": "4244bc0d2d4696b6260c60c56bf005dec01613c6dbc5fa526999d21e25c92a38",
+		"packages/coding-agent/src/modes/interactive/components/assistant-message.ts": "cceae698520283e95aaf2de98234ae57db8514bb1c56b2e4560497694c9565b7",
+		"packages/tui/src/components/markdown.ts": "039233a2fe522dc10ae725147ebe4912c8577440afd593690fcb392a972428dc",
+		"packages/tui/src/tui.ts": "3ec3659fabb17c4d90bfa4cdea972116c1df01a31f10095cb3aa730c3fbe9f2e",
+		"packages/tui/src/tui-alt-screen.ts": "2fbcddb58a3eddc46a73d0247b8a41836e7a2c9c80c4a687dcd0d42df301bb88",
+		"packages/tui/src/layout.ts": "a90c6e73ff1647ac77596e62768b21f41f6f0bf0321208c45685f113d6ff11d4",
+		"packages/tui/src/tui-main-screen.ts": "19710cb06ef7d4070c8ce4d8763e33482ae7a27914ef6b7ebf28eeec44e8d4b6"
+	}
+}

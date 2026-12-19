@@ -1,0 +1,27 @@
+name: Upstream drift
+
+on:
+  schedule:
+    # 每周一 03:23 UTC：npm 发布新 pi 且 patch 押注文件变化时红灯提醒。
+    - cron: "23 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  drift:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22.x"
+          cache: npm
+
+      - run: npm ci
+
+      - name: Check PATCH_BETS sources against upstream pi
+        run: npm run drift:check

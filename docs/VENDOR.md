@@ -358,3 +358,28 @@
 - **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
 - **结果**：`npm run ci` 通过（1062 过 / 1 跳过）；`npm run test:golden` 通过
   （37/37）。
+
+## 17. 合并记录（`upstream/main 41431d8` v1.0.26–v1.0.27）
+
+- **基线**：`8f29d2f`（v1.0.25）→ `41431d8`（v1.0.27），10 个上游提交。
+- **收进**：`git-stats.ts` 重写为 `spawn` + 自管超时/取消（`runProcess`），超时与
+  abort 都会整树终止子进程（Windows `taskkill /PID <pid> /T /F`，POSIX 负 pid
+  `SIGKILL`），不再残留孤儿 git 进程；慢查询退避（≥1s 的查询按 30x 时长退避，
+  夹在 10s–5min 并加 ±20% 抖动），干净工作区在 working 模式跳过 numstat；
+  慢查询后 `refreshGitIndex` 刷新索引缓存；footer 轮询改带抖动的 `setTimeout`
+  自调度；订阅标记改 `isUsingSubscription`（`kimi-coding` 或 OAuth 且 provider
+  声明 `auth.oauth.isSubscription`）。相应上游测试（`footer.test.ts` /
+  `footer-git-stats*.test.ts`）全部保留。
+- **冲突取舍**：`default-mode.ts` 取 ours——fork 2.0.0 已删除
+  `ToolExecutionComponent` 原型补丁路径（`installGlobalToolRendering` /
+  `syncToolShell`），上游 #107 的懒挂载重入守卫（`shellGuard`）落在本 fork 已不存在的
+  代码里；`package.json` / `package-lock.json` / `CHANGELOG.md` 取 ours
+  （fork 包名、2.0.0 版本线、fork 变更记录结构）。
+- **适配 fork**：`footer.ts` 保留 fork 的 footer-currency / pi-usage / statusline
+  互斥实现，仅合入上游的 `isUsingSubscription`、抖动 timer 与 `refreshGitIndex`
+  回调；`git-stats.ts` 取上游版本并补 `env: gitProbeEnv()`，保留 fork 1.9.0 的
+  `GIT_OPTIONAL_LOCKS=0` / `GIT_TERMINAL_PROMPT=0` 加固（`utils/git-exec.ts` 仍供
+  statusline 等探针使用）。
+- **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
+- **结果**：`npm run lint`、`npm run typecheck` 通过；`npm test` 1066 过 /
+  1 跳过 / 0 失败。

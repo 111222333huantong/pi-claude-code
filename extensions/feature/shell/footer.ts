@@ -40,7 +40,12 @@ import {
 	resolveFooterChipLayout,
 	visibleFooterPluginTexts,
 } from "./footer-layout.ts";
-import { createGitStatsRefresher, type GitStats, readGitStats } from "./git-stats.ts";
+import {
+	createGitStatsRefresher,
+	type GitStats,
+	readGitStats,
+	refreshGitIndex,
+} from "./git-stats.ts";
 import { buildMcpChip, MCP_STATUS_KEY } from "./mcp-chip.ts";
 import { inputTextIndent } from "./prompt-editor.ts";
 import { formatSessionTokenTotal, sessionEntryTokens } from "./session-tokens.ts";
@@ -147,7 +152,17 @@ export function contextChipFigures(
 	};
 }
 
+export function isUsingSubscription(
+	provider: string | undefined,
+	usingOAuth: boolean,
+	oauthIsSubscription: boolean | undefined,
+): boolean {
+	return provider === "kimi-coding" || (usingOAuth && oauthIsSubscription === true);
+}
+
 const GIT_REFRESH_INTERVAL_MS = 10_000;
+// Jitter keeps several sessions that started together from polling in lockstep.
+const GIT_REFRESH_JITTER = 0.2;
 const USAGE_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
 // 后台连接 MCP 服务器不会触发 footer 重绘，靠这个兜底轮询把芯片刷出来
 const MCP_REFRESH_INTERVAL_MS = 5_000;
@@ -375,6 +390,7 @@ const createCustomFooterFactory =
 		const gitRefresher = createGitStatsRefresher({
 			getMode: () => config.footerGitStatsMode,
 			query: (mode, signal) => readGitStats(ctx.cwd, mode, signal),
+			onSlowQuery: () => void refreshGitIndex(ctx.cwd),
 			onChange: (next) => {
 				gitStats = next;
 				tui.requestRender();
@@ -382,8 +398,18 @@ const createCustomFooterFactory =
 		});
 		refreshCurrentGitStats = gitRefresher.refresh;
 		gitRefresher.refresh();
-		const gitRefreshTimer = setInterval(() => gitRefresher.refresh(), GIT_REFRESH_INTERVAL_MS);
-		gitRefreshTimer.unref?.();
+		let gitRefreshTimer: NodeJS.Timeout | undefined;
+		const scheduleGitRefresh = () => {
+			const delay =
+				GIT_REFRESH_INTERVAL_MS * (1 - GIT_REFRESH_JITTER + Math.random() * GIT_REFRESH_JITTER * 2);
+			gitRefreshTimer = setTimeout(() => {
+				if (disposed) return;
+				gitRefresher.refresh();
+				scheduleGitRefresh();
+			}, delay);
+			gitRefreshTimer.unref?.();
+		};
+		scheduleGitRefresh();
 
 		const refreshUsage = () => {
 			if (disposed) return;
@@ -587,16 +613,15 @@ const createCustomFooterFactory =
 			// cwd 默认只显示最底层路径（根目录时回退完整路径）
 			const cwdLabel = ctx.cwd.split(/[\\/]/).filter(Boolean).pop() || ctx.cwd;
 
-			// 只有真实 OAuth 登录（Claude Pro/Max、ChatGPT、Copilot 等订阅制）才标 sub；
+			// 只有真实订阅登录（kimi-coding，或 OAuth 且 provider 声明 isSubscription）才标 sub；
 			// 同为 OpenAI/xAI 但走 API key 计费时不再误标（上游 #114）。
-			const usingSubscription = (() => {
-				if (!model) return false;
-				try {
-					return ctx.modelRegistry?.isUsingOAuth(model) === true;
-				} catch {
-					return false;
-				}
-			})();
+			const usingSubscription =
+				!!model &&
+				isUsingSubscription(
+					model.provider,
+					ctx.modelRegistry.isUsingOAuth(model),
+					ctx.modelRegistry.getProvider(model.provider)?.auth.oauth?.isSubscription,
+				);
 			const modelLabel = model
 				? model.id.includes("/")
 					? model.id
@@ -711,7 +736,7 @@ const createCustomFooterFactory =
 				gitRefresher.dispose();
 				usageAbort?.abort();
 				usageAbort = undefined;
-				clearInterval(gitRefreshTimer);
+				clearTimeout(gitRefreshTimer);
 				clearInterval(usageRefreshTimer);
 				clearInterval(mcpRefreshTimer);
 				unsubBranch();

@@ -1,9 +1,26 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+	existsSync,
+	mkdirSync,
+	mkdtempSync,
+	readFileSync,
+	rmSync,
+	statSync,
+	utimesSync,
+	writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { parseGitStatus, readGitStats } from "../extensions/feature/shell/git-stats.ts";
+import {
+	backoffAfterQuery,
+	hasTrackedChanges,
+	parseGitStatus,
+	readGitStats,
+	refreshGitIndex,
+	runProcess,
+} from "../extensions/feature/shell/git-stats.ts";
 import { repository } from "./helpers/git-repo.ts";
 
 test("working preserves HEAD-relative staged/unstaged net stats and excludes untracked files", async (t) => {
@@ -72,6 +89,24 @@ test("parseGitStatus maps porcelain to Starship-style symbols", () => {
 	assert.equal(parseGitStatus("## feature...origin/feature\n"), undefined);
 });
 
+test("hasTrackedChanges ignores the branch header and untracked files", () => {
+	assert.equal(hasTrackedChanges("## main...origin/main\n"), false);
+	assert.equal(hasTrackedChanges("## main\n?? new.txt\n"), false);
+	assert.equal(hasTrackedChanges("## main\n M a.txt\n"), true);
+	assert.equal(hasTrackedChanges("## main\nUU a.txt\n"), true);
+});
+
+test("slow queries back off proportionally and fast ones do not", () => {
+	assert.equal(backoffAfterQuery(0), 0);
+	assert.equal(backoffAfterQuery(999), 0);
+	for (let attempt = 0; attempt < 20; attempt++) {
+		const wait = backoffAfterQuery(2000);
+		assert.ok(wait >= 48_000 && wait <= 72_000, `unexpected 2s backoff ${wait}`);
+		const capped = backoffAfterQuery(600_000);
+		assert.ok(capped >= 240_000 && capped <= 300_000, `unexpected cap ${capped}`);
+	}
+});
+
 test("readGitStats does not refresh or lock .git/index", async (t) => {
 	const { cwd } = repository(t);
 	const indexPath = join(cwd, ".git/index");
@@ -82,4 +117,97 @@ test("readGitStats does not refresh or lock .git/index", async (t) => {
 	const after = statSync(indexPath, { bigint: true });
 	assert.equal(after.ino, before.ino);
 	assert.equal(after.mtimeNs, before.mtimeNs);
+});
+
+test("runProcess kills grandchildren on timeout and on abort", async (t) => {
+	const dir = mkdtempSync(join(tmpdir(), "pi-footer-tree-"));
+	const script = join(dir, "parent.mjs");
+	const pidFile = join(dir, "grandchild.pid");
+	writeFileSync(
+		script,
+		[
+			'import { spawn } from "node:child_process";',
+			'import { writeFileSync } from "node:fs";',
+			'const grandchild = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { stdio: "ignore" });',
+			"writeFileSync(process.argv[2], String(grandchild.pid));",
+			"setInterval(() => {}, 1000);",
+			"",
+		].join("\n"),
+	);
+	const pids: number[] = [];
+	const alive = (pid: number) => {
+		try {
+			process.kill(pid, 0);
+			return true;
+		} catch {
+			return false;
+		}
+	};
+	const forceKill = (pid: number) => {
+		if (!alive(pid)) return;
+		if (process.platform === "win32") {
+			try {
+				execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
+			} catch {}
+		} else {
+			try {
+				process.kill(pid, "SIGKILL");
+			} catch {}
+		}
+	};
+	t.after(async () => {
+		for (const pid of pids) forceKill(pid);
+		for (let attempt = 0; ; attempt++) {
+			try {
+				rmSync(dir, { recursive: true, force: true });
+				return;
+			} catch (error) {
+				const code = (error as NodeJS.ErrnoException).code;
+				if (attempt >= 5 || (code !== "EPERM" && code !== "EBUSY")) throw error;
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+		}
+	});
+	const waitForGrandchild = async () => {
+		const deadline = Date.now() + 10000;
+		while (!existsSync(pidFile)) {
+			assert.ok(Date.now() < deadline, "grandchild pid file never appeared");
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+		const pid = Number(readFileSync(pidFile, "utf8"));
+		assert.ok(Number.isInteger(pid) && pid > 0);
+		pids.push(pid);
+		return pid;
+	};
+	const assertDead = async (pid: number) => {
+		const deadline = Date.now() + 5000;
+		while (alive(pid)) {
+			assert.ok(Date.now() < deadline, `process ${pid} still alive`);
+			await new Promise((resolve) => setTimeout(resolve, 10));
+		}
+	};
+	await assert.rejects(
+		runProcess(process.execPath, [script, pidFile], { timeoutMs: 300 }),
+		/Timed out/,
+	);
+	await assertDead(await waitForGrandchild());
+	rmSync(pidFile, { force: true });
+	const controller = new AbortController();
+	const query = runProcess(process.execPath, [script, pidFile], {
+		timeoutMs: 60000,
+		signal: controller.signal,
+	});
+	const abortedPid = await waitForGrandchild();
+	controller.abort();
+	await assert.rejects(query, /Aborted/);
+	await assertDead(abortedPid);
+});
+
+test("refreshGitIndex clears stale stat entries so later lock-free scans stay cheap", async (t) => {
+	const { cwd, git } = repository(t);
+	const past = new Date(Date.now() - 3_600_000);
+	utimesSync(join(cwd, "source.txt"), past, past);
+	assert.equal(git("--no-optional-locks", "diff-files", "--name-only"), "source.txt");
+	await refreshGitIndex(cwd);
+	assert.equal(git("--no-optional-locks", "diff-files", "--name-only"), "");
 });

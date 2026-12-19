@@ -186,3 +186,65 @@ test("disposed footers neither publish nor start queued queries", async (t) => {
 	assert.equal(f.requests.length, 1);
 	assert.deepEqual(f.updates, []);
 });
+
+test("slow queries pause polling until the backoff elapses, and reset bypasses it", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	const f = refresherFixture(t);
+	f.refresh();
+	t.mock.timers.tick(1500);
+	f.requests[0].resolve({ add: 1, del: 0 });
+	await tick();
+	assert.deepEqual(f.updates, [{ add: 1, del: 0 }]);
+	f.refresh();
+	assert.equal(f.requests.length, 1);
+	t.mock.timers.tick(120_000);
+	f.refresh();
+	assert.equal(f.requests.length, 2);
+	t.mock.timers.tick(1500);
+	f.requests[1].resolve({ add: 3, del: 0 });
+	await tick();
+	f.refresh();
+	assert.equal(f.requests.length, 2);
+	f.refresh(true);
+	assert.equal(f.requests.length, 3);
+});
+
+test("a poll arriving mid-query keeps the running result instead of discarding it", async (t) => {
+	const f = refresherFixture(t);
+	f.refresh();
+	f.refresh();
+	f.requests[0].resolve({ add: 2, del: 1 });
+	await tick();
+	assert.deepEqual(f.updates, [{ add: 2, del: 1 }]);
+	assert.equal(f.requests.length, 2);
+	f.requests[1].resolve({ add: 2, del: 1 });
+	await tick();
+	assert.deepEqual(f.updates, [{ add: 2, del: 1 }]);
+});
+
+test("only slow queries ask for an index refresh", async (t) => {
+	t.mock.timers.enable({ apis: ["Date"] });
+	let slow = 0;
+	const requests: Array<ReturnType<typeof deferred>> = [];
+	const refresher = createGitStatsRefresher({
+		getMode: () => "working",
+		query: () => {
+			const request = deferred();
+			requests.push(request);
+			return request.promise;
+		},
+		onChange: () => {},
+		onSlowQuery: () => slow++,
+	});
+	t.after(() => refresher.dispose());
+	refresher.refresh();
+	t.mock.timers.tick(200);
+	requests[0].resolve({ add: 0, del: 0 });
+	await tick();
+	assert.equal(slow, 0);
+	refresher.refresh();
+	t.mock.timers.tick(1500);
+	requests[1].resolve({ add: 0, del: 0 });
+	await tick();
+	assert.equal(slow, 1);
+});

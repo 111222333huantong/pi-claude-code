@@ -1,7 +1,7 @@
 /**
  * 状态栏 footer：两行纯文字（无图标无进度条），跟随 Pi 主题。
  *
- * L1: `model (thinking) │ ctx pct · used/window │ $cost │ mcp │ ext`
+ * L1: `model (thinking) │ ctx pct · used/window │ cache 87% │ avg 42 tok/s (TTFT: 812ms) │ $cost │ mcp │ ext`
  * L2: `cwd │ branch [ok] [↑a] [↓b] [⚠n] [+i -d] [PR #n] [wt name]`
  *
  * 数据：model/ctx/用量走 ctx（render 时活读）；git 走后台快照轮询；
@@ -18,11 +18,13 @@ import {
 	type Theme,
 } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth } from "@earendil-works/pi-tui";
+import { config } from "../../config/config.ts";
 import { runtimeOwner, type TimerHandle } from "../../runtime/owner.ts";
 import { stripAnsi } from "../../utils/ansi-text.ts";
 import { shortenCwd } from "../../utils/format.ts";
 import { createCompactionLimitCache } from "../shell/footer.ts";
 import { collectLoadedStats, resolveAgentDir } from "../shell/loaded-stats.ts";
+import { currentTtftMs, displayTokenRate } from "../shell/token-rate.ts";
 import { defaultStatuslinePath, readStatuslineConfig, writeStatuslineConfig } from "./config.ts";
 import {
 	collectGitBranchOnly,
@@ -34,7 +36,13 @@ import {
 } from "./git.ts";
 import { getPrNumber } from "./pr.ts";
 import { buildLines, type StatusSnapshot } from "./render.ts";
-import { collectUsage, EMPTY_USAGE_TOTALS, type UsageCache, type UsageTotals } from "./usage.ts";
+import {
+	cacheHitPercent,
+	collectUsage,
+	EMPTY_USAGE_TOTALS,
+	type UsageCache,
+	type UsageTotals,
+} from "./usage.ts";
 
 /** ctx.getContextUsage() 的返回形状（可能 undefined）。 */
 type ContextUsage = ReturnType<ExtensionContext["getContextUsage"]>;
@@ -386,14 +394,20 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 
 					let usage: UsageTotals = { ...EMPTY_USAGE_TOTALS };
 					let leafId: string | null = null;
+					let cachePct: number | null = null;
 					try {
 						const result = collectUsage(ctx.sessionManager, usageCache);
 						usage = result.totals;
 						usageCache = result.cache;
 						leafId = result.cache?.leafId ?? null;
+						cachePct = cacheHitPercent(result.cache?.lastAssistant);
 					} catch {
 						usageCache = null;
 					}
+					const tokenRate = config.footerTokenRate
+						? displayTokenRate(config.footerTokenRateMode)
+						: 0;
+					const tokenRateTtftMs = config.footerTokenRateTtft ? currentTtftMs() : 0;
 					// 叶子 + 模型都没变时复用；避免 run 计时每秒重建 projection。
 					let ctxUsage: ContextUsage;
 					try {
@@ -471,6 +485,10 @@ export default function registerStatusline(pi: ExtensionAPI): void {
 						ctxCompactAt,
 						ctxCompactSoon,
 						cost: usage.cost,
+						cachePct,
+						tokenRate,
+						tokenRateTtftMs,
+						tokenRateMode: config.footerTokenRateMode,
 						turnElapsedMs: turnStartedAt === null ? null : Date.now() - turnStartedAt,
 						mcp: mcpText,
 						extTotal,

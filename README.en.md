@@ -91,7 +91,7 @@ header reports the group's **total time**, each row its output volume (`12 lines
 | Session/Subagent references | Search and inject effective context from previous Sessions or existing SubAgents          | `@`                                             |
 | Loaded resources            | Animated mascot header with a Loaded resource panel                                       | `/loaded`                                       |
 | Image paste                 | On Linux, Ctrl+V inserts an `[Image N]` marker and attaches the image on submit; text/image paths fall back | Automatic; disable with `enableImagePaster: false` |
-| Statusline (this fork)      | Two-line footer: model/ctx/cost/run/mcp/ext + cwd/git, plain text, theme-aware                | `/statusline`                                   |
+| Statusline (this fork)      | Two-line footer: model/ctx/cache/rate/cost/run/mcp/ext + cwd/git, plain text, theme-aware                | `/statusline`                                   |
 | Status bar (upstream)       | Shows model, context, cache, cost, the conversation token total, and git; also works with `@narumitw/pi-usage` for live quota. Git/cache/token Nerd Font icons can be turned off | `/ccstyle` (applies when `/statusline` is off)                                      |
 | Theme                       | Bundled CC Dark / CC Light / CC Dark HC / CC Light HC / Catppuccin Mocha / Catppuccin Latte themes                   | `/settings` → Theme                             |
 

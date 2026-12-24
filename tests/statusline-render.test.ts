@@ -312,3 +312,73 @@ test("buildLines: 宽屏两行，窄屏塌单行", () => {
 		`single line must fit, got ${narrow[0]?.length} cols`,
 	);
 });
+
+test("buildLine1: 缓存/速率段按优先级显示", () => {
+	const metrics = {
+		...base,
+		cachePct: 87.4,
+		tokenRate: 42,
+		tokenRateTtftMs: 812,
+		tokenRateMode: "average" as const,
+	};
+	assert.equal(
+		buildLine1(metrics, 200, identity),
+		"opus-4-6 (high) │ ctx ██░░░░░░ 23% · 46k/200k │ cache 87% │ avg 42 tok/s (TTFT: 812ms) │ $1.23 │ mcp 3 enabled │ ext 7 on",
+	);
+	const live = buildLine1(
+		{ ...metrics, cachePct: 93.2, tokenRate: 54, tokenRateMode: "live" },
+		200,
+		identity,
+	);
+	assert.ok(live.includes("cache 93%"));
+	assert.ok(live.includes("live 54 tok/s (TTFT: 812ms)"));
+	const noTtft = buildLine1(
+		{ ...metrics, tokenRateTtftMs: 0, tokenRateMode: "live" },
+		200,
+		identity,
+	);
+	assert.ok(noTtft.includes("live 42 tok/s"));
+	assert.equal(noTtft.includes("TTFT"), false);
+});
+
+test("buildLine1: 新信息段无数据或零值隐藏", () => {
+	const plain = buildLine1({ ...base, cachePct: null, tokenRate: 0 }, 200, identity);
+	assert.equal(plain.includes("cache"), false);
+	assert.equal(plain.includes("tok/s"), false);
+});
+
+test("buildLine1: 缓存高命中 success 色，其余 dim；速率 muted", () => {
+	const log: Array<[string, string]> = [];
+	buildLine1(
+		{ ...base, cachePct: 90, tokenRate: 42, tokenRateTtftMs: 0 },
+		200,
+		recordingPaint(log),
+	);
+	assert.ok(log.some(([color, text]) => color === "success" && text === "cache 90%"));
+	assert.ok(log.some(([color, text]) => color === "muted" && text === "avg 42 tok/s"));
+
+	const low: Array<[string, string]> = [];
+	buildLine1({ ...base, cachePct: 40 }, 200, recordingPaint(low));
+	assert.ok(low.some(([color, text]) => color === "dim" && text === "cache 40%"));
+});
+
+test("buildLine1: 窄屏先丢 TTFT 再按优先级裁掉新段", () => {
+	const metrics = {
+		...base,
+		cachePct: 87.4,
+		tokenRate: 42,
+		tokenRateTtftMs: 812,
+		tokenRateMode: "average" as const,
+	};
+	const wide = buildLine1(metrics, 100, identity);
+	assert.ok(wide.includes("avg 42 tok/s (TTFT: 812ms)"));
+	const compact = buildLine1(metrics, 95, identity);
+	assert.ok(compact.includes("avg 42 tok/s"));
+	assert.equal(compact.includes("TTFT"), false);
+	assert.ok(compact.includes("cache 87%"));
+	assert.ok(compact.includes("ctx"));
+	assert.ok(compact.length <= 95);
+	const narrow = buildLine1(metrics, 40, identity);
+	assert.ok(narrow.includes("ctx"));
+	assert.ok(narrow.length <= 40);
+});

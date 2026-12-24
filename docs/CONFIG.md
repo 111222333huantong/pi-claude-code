@@ -77,9 +77,9 @@
 | 键 | 默认 | 面板 | 说明 |
 |---|---|---|---|
 | `enableCustomFooter` | `true` | — | 上游 footer（`/statusline` 关闭时回退） |
-| `footerTokenRate` | `true` | — | 输出速率芯片 |
-| `footerTokenRateMode` | `"average"` | — | `average` 全程均值 / `live` 近 1s |
-| `footerTokenRateTtft` | `true` | — | 速率芯片附带 TTFT |
+| `footerTokenRate` | `true` | — | 输出速率芯片（上游 footer 与 `/statusline` 共用） |
+| `footerTokenRateMode` | `"average"` | — | `average` 全程均值 / `live` 近 1s（两套 footer 共用） |
+| `footerTokenRateTtft` | `true` | — | 速率芯片附带 TTFT（两套 footer 共用） |
 | `footerSessionTokens` | `false` | — | 会话累计 token 芯片 |
 | `footerCurrency` | `"USD"` | ✓ | 成本显示币种 |
 | `footerCurrencyRate` | `null` | ✓ | 每 1 成本单位的显示单位数；`null` 只换符号 |

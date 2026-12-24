@@ -16,6 +16,13 @@ export interface UsageTotals {
 	cost: number;
 }
 
+/** 最近一条 assistant 消息的缓存相关用量（用于 cache 命中率）。 */
+export interface AssistantUsageSample {
+	input: number;
+	cacheRead: number;
+	cacheWrite: number;
+}
+
 export const EMPTY_USAGE_TOTALS: UsageTotals = {
 	input: 0,
 	output: 0,
@@ -56,11 +63,83 @@ export function accumulateEntryUsage(total: UsageTotals, raw: unknown): void {
 	addUsage(total, entry.usage);
 }
 
+function nonNegativeNumber(value: unknown): number {
+	return isFiniteNumber(value) && value > 0 ? value : 0;
+}
+
+/**
+ * 最近一条 assistant 消息的缓存样本。
+ * undefined = 不是 assistant；null = assistant 没有可用 token usage。
+ */
+function assistantSampleOf(raw: unknown): AssistantUsageSample | null | undefined {
+	if (!raw || typeof raw !== "object") return undefined;
+	const entry = raw as EntryLike;
+	if (entry.type !== "message" || entry.message?.role !== "assistant") return undefined;
+	const usage = entry.message.usage;
+	if (!usage || typeof usage !== "object") return null;
+	const sample: AssistantUsageSample = {
+		input: nonNegativeNumber(usage.input),
+		cacheRead: nonNegativeNumber(usage.cacheRead),
+		cacheWrite: nonNegativeNumber(usage.cacheWrite),
+	};
+	return sample.input + sample.cacheRead + sample.cacheWrite > 0 ? sample : null;
+}
+
+/** 最近一条 assistant 的 cacheRead 命中率（0–100）；无数据或总量为 0 返回 null。 */
+export function cacheHitPercent(sample: AssistantUsageSample | null | undefined): number | null {
+	if (!sample) return null;
+	const total = sample.input + sample.cacheRead + sample.cacheWrite;
+	if (!Number.isFinite(total) || total <= 0) return null;
+	return (sample.cacheRead * 100) / total;
+}
+
+function scanUsage(entries: readonly unknown[]): {
+	totals: UsageTotals;
+	lastAssistant: AssistantUsageSample | null;
+} {
+	const totals: UsageTotals = { ...EMPTY_USAGE_TOTALS };
+	let hasSample = false;
+	let lastInput = 0;
+	let lastCacheRead = 0;
+	let lastCacheWrite = 0;
+	for (const raw of entries) {
+		if (!raw || typeof raw !== "object") continue;
+		const entry = raw as EntryLike;
+		if (entry.type === "message") {
+			const message = entry.message;
+			if (message?.role !== "assistant") continue;
+			const usage = message.usage;
+			if (!usage || typeof usage !== "object") {
+				hasSample = false;
+				continue;
+			}
+			addUsage(totals, usage);
+			const input = nonNegativeNumber(usage.input);
+			const cacheRead = nonNegativeNumber(usage.cacheRead);
+			const cacheWrite = nonNegativeNumber(usage.cacheWrite);
+			if (input + cacheRead + cacheWrite > 0) {
+				hasSample = true;
+				lastInput = input;
+				lastCacheRead = cacheRead;
+				lastCacheWrite = cacheWrite;
+			} else {
+				hasSample = false;
+			}
+			continue;
+		}
+		addUsage(totals, entry.usage);
+	}
+	return {
+		totals,
+		lastAssistant: hasSample
+			? { input: lastInput, cacheRead: lastCacheRead, cacheWrite: lastCacheWrite }
+			: null,
+	};
+}
+
 /** 单遍累计；输入未知形状一律容错，永不抛。 */
 export function summarizeUsage(entries: readonly unknown[]): UsageTotals {
-	const total: UsageTotals = { ...EMPTY_USAGE_TOTALS };
-	for (const raw of entries) accumulateEntryUsage(total, raw);
-	return total;
+	return scanUsage(entries).totals;
 }
 
 /** collectUsage 需要的最小会话接口（SessionManager 天然满足）。 */
@@ -73,6 +152,8 @@ export interface UsageEntrySource {
 export interface UsageCache {
 	leafId: string | null;
 	totals: UsageTotals;
+	/** 最近一条 assistant 消息的缓存相关用量；无则 null（旧缓存对象可缺省）。 */
+	lastAssistant?: AssistantUsageSample | null;
 }
 
 /** 父链防环上限；正常会话远达不到，只防损坏的 parentId。 */
@@ -120,18 +201,25 @@ export function collectUsage(
 		}
 		if (hit) {
 			const totals = { ...cached.totals };
+			let lastAssistant = cached.lastAssistant ?? null;
 			for (let index = delta.length - 1; index >= 0; index--) {
-				accumulateEntryUsage(totals, delta[index]);
+				const entry = delta[index];
+				accumulateEntryUsage(totals, entry);
+				const sample = assistantSampleOf(entry);
+				if (sample !== undefined) lastAssistant = sample;
 			}
-			return { totals, cache: { leafId, totals } };
+			return { totals, cache: { leafId, totals, lastAssistant } };
 		}
 	}
 
 	let totals: UsageTotals;
+	let lastAssistant: AssistantUsageSample | null = null;
 	try {
-		totals = summarizeUsage(source.getBranch());
+		const scanned = scanUsage(source.getBranch());
+		totals = scanned.totals;
+		lastAssistant = scanned.lastAssistant;
 	} catch {
 		totals = { ...EMPTY_USAGE_TOTALS };
 	}
-	return { totals, cache: leafId === null ? null : { leafId, totals } };
+	return { totals, cache: leafId === null ? null : { leafId, totals, lastAssistant } };
 }

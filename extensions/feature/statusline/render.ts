@@ -9,6 +9,7 @@
 import type { ThemeColor } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { formatDuration, formatTokens, truncateByWidth } from "../../utils/format.ts";
+import { formatTokenRate, type TokenRateMode } from "../shell/token-rate.ts";
 
 export type Paint = (color: ThemeColor, text: string) => string;
 
@@ -25,6 +26,14 @@ export interface StatusSnapshot {
 	/** 当前 tokens 已进入 compact 阈值 90% 以内：ctx 芯片亮 ⚡ 标记。 */
 	ctxCompactSoon?: boolean;
 	cost: number;
+	/** 最近一条 assistant 消息的缓存命中率（0–100）；null/未给出隐藏。 */
+	cachePct?: number | null;
+	/** 当前输出速率（tok/s）；0/未给出隐藏。 */
+	tokenRate?: number | null;
+	/** 首 token 延迟（ms）；0/未给出不加括号。 */
+	tokenRateTtftMs?: number | null;
+	/** average=整段平均 / live=近 1s 瞬时；缺省 average。 */
+	tokenRateMode?: TokenRateMode;
 	/** 正在跑的回合已用时间（ms）；空闲时为 null/undefined。 */
 	turnElapsedMs?: number | null;
 	/** 已归一化的 mcp 文案（如 `mcp 3 enabled`），无则 null。 */
@@ -235,7 +244,7 @@ function ctxSegment(snapshot: StatusSnapshot, paint: Paint): FitSegment {
 	};
 }
 
-/** L1 段：`model (thinking) │ ctx bar pct · used/window │ $cost │ mcp │ ext`。 */
+/** L1 段：`model (thinking) │ ctx bar pct · used/window │ cache │ rate │ $cost │ run │ mcp │ ext`。 */
 function line1Segments(snapshot: StatusSnapshot, paint: Paint): FitSegment[] {
 	const segments: FitSegment[] = [];
 	const thinking = snapshot.thinking ? ` (${snapshot.thinking})` : "";
@@ -256,6 +265,36 @@ function line1Segments(snapshot: StatusSnapshot, paint: Paint): FitSegment[] {
 	});
 
 	segments.push(ctxSegment(snapshot, paint));
+
+	const cachePct = snapshot.cachePct;
+	if (typeof cachePct === "number" && Number.isFinite(cachePct) && cachePct > 0) {
+		const pct = Math.floor(cachePct);
+		if (pct > 0) {
+			const cacheText = `cache ${pct}%`;
+			segments.push({
+				plain: cacheText,
+				painted: paint(pct >= 80 ? "success" : "dim", cacheText),
+				priority: 75,
+			});
+		}
+	}
+
+	const tokenRate = snapshot.tokenRate;
+	if (typeof tokenRate === "number" && Number.isFinite(tokenRate) && tokenRate > 0) {
+		const mode = snapshot.tokenRateMode ?? "average";
+		const ttft = snapshot.tokenRateTtftMs ?? 0;
+		const full = formatTokenRate(tokenRate, ttft, mode, true);
+		if (full) {
+			const short = formatTokenRate(tokenRate, ttft, mode, false);
+			segments.push({
+				plain: full,
+				painted: paint("muted", full),
+				priority: 58,
+				...(short !== full ? { shortPlain: short, shortPainted: paint("muted", short) } : {}),
+				shrinkPriority: 35,
+			});
+		}
+	}
 
 	if (snapshot.cost > 0) {
 		const costText = formatCost(snapshot.cost);
@@ -292,7 +331,7 @@ function line1Segments(snapshot: StatusSnapshot, paint: Paint): FitSegment[] {
 	return segments;
 }
 
-/** L1：`model (thinking) │ ctx bar pct · used/window │ $cost │ mcp │ ext`。 */
+/** L1：`model (thinking) │ ctx bar pct · used/window │ cache │ rate │ $cost │ run │ mcp │ ext`。 */
 export function buildLine1(snapshot: StatusSnapshot, width: number, paint: Paint): string {
 	return fitSegments(line1Segments(snapshot, paint), width);
 }

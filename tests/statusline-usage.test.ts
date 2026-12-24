@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+	cacheHitPercent,
 	collectUsage,
 	summarizeUsage,
 	type UsageEntrySource,
@@ -176,3 +177,65 @@ test("collectUsage: 读叶子失败时回退零值且不缓存", () => {
 function usageTotals(cost: number) {
 	return { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, cost };
 }
+
+test("cacheHitPercent: 最近一条 assistant 的缓存占比；无数据返回 null", () => {
+	assert.equal(cacheHitPercent({ input: 20, cacheRead: 80, cacheWrite: 0 }), 80);
+	assert.equal(cacheHitPercent({ input: 100, cacheRead: 0, cacheWrite: 5 }), 0);
+	assert.equal(cacheHitPercent({ input: 0, cacheRead: 0, cacheWrite: 0 }), null);
+	assert.equal(cacheHitPercent(null), null);
+	assert.equal(cacheHitPercent(undefined), null);
+});
+
+test("collectUsage: 记录最近 assistant 样本，增量与回退时同步更新", () => {
+	const a: FakeEntry = {
+		id: "a",
+		parentId: null,
+		type: "message",
+		message: {
+			role: "assistant",
+			usage: usage({ input: 20, cacheRead: 80, cacheWrite: 0, cost: { total: 0.03 } }),
+		},
+	};
+	const entries: FakeEntry[] = [a];
+	let leaf: string | null = "a";
+	const source = fakeSource(entries, () => leaf);
+
+	const first = collectUsage(source, null);
+	assert.deepEqual(first.cache?.lastAssistant, { input: 20, cacheRead: 80, cacheWrite: 0 });
+	assert.equal(cacheHitPercent(first.cache?.lastAssistant), 80);
+
+	// 纯 user 增量不覆盖最近 assistant 样本。
+	entries.push({ id: "b", parentId: "a", type: "message", message: { role: "user" } });
+	leaf = "b";
+	const afterUser = collectUsage(source, first.cache);
+	assert.deepEqual(afterUser.cache?.lastAssistant, { input: 20, cacheRead: 80, cacheWrite: 0 });
+
+	// 新 assistant 增量覆盖样本。
+	entries.push({
+		id: "c",
+		parentId: "b",
+		type: "message",
+		message: {
+			role: "assistant",
+			usage: usage({ input: 90, cacheRead: 10, cacheWrite: 0, cost: { total: 0.07 } }),
+		},
+	});
+	leaf = "c";
+	const afterAssistant = collectUsage(source, afterUser.cache);
+	assert.deepEqual(afterAssistant.cache?.lastAssistant, {
+		input: 90,
+		cacheRead: 10,
+		cacheWrite: 0,
+	});
+
+	// 回退到 a：全量重扫，旧分支的 c 样本不能残留。
+	leaf = "a";
+	const rewound = collectUsage(source, afterAssistant.cache);
+	assert.deepEqual(rewound.cache?.lastAssistant, { input: 20, cacheRead: 80, cacheWrite: 0 });
+
+	// 最新 assistant 没有 usage：清空样本，不沿用更早的值。
+	entries.push({ id: "d", parentId: "c", type: "message", message: { role: "assistant" } });
+	leaf = "d";
+	const cleared = collectUsage(source, afterAssistant.cache);
+	assert.equal(cleared.cache?.lastAssistant ?? null, null);
+});

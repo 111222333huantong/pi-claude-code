@@ -5,6 +5,12 @@
 
 ## [Unreleased]
 
+### 新功能
+
+- **状态栏用量信息**：L1 在 ctx 后增加最近一条 assistant 的缓存命中率（≥80% green）与
+  输出速率（`avg`/`live` + TTFT，受 `footerTokenRate` / `footerTokenRateMode` /
+  `footerTokenRateTtft` 控制）；读数来自 `collectUsage` 增量缓存，不新增全分支扫描。
+
 ## [2.0.0] — 2026-12-17
 
 ### 重构

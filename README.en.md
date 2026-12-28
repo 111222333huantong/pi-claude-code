@@ -6,14 +6,14 @@
 </p>
 
 <p align="center">
-  <a href="./README.md">简体中文</a> · <strong>English</strong>
+  <a href="https://github.com/111222333huantong/pi-claude-code/blob/main/README.md">简体中文</a> · <strong>English</strong>
 </p>
 
 # pi-claude-code
 
-> Claude Code's terminal feel, inside Pi: tool cards and collapsing, rich diffs,
-> a compact turn view, a two-line statusline and six themes. No extra built-in
-> tools — install and `/reload`.
+> Claude Code's terminal feel, inside Pi — with `/rewind` checkpoints: tool cards
+> and collapsing, rich diffs, a compact turn view, a two-line statusline and six
+> themes. No extra built-in tools — install and `/reload`.
 
 > **This is a TUI renderer, not a Claude subscription provider.** The
 > [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code)
@@ -22,6 +22,10 @@
 
 **Why install it**
 
+- **Safe to let the agent edit code**: `/rewind` snapshots files into a shadow git
+  repo (never touches your `.git`) before the first `edit`/`write` of each turn;
+  restore code to any earlier user turn, truncate the conversation and refill the
+  original prompt. This is the clearest difference from upstream.
 - **Tool output stops flooding the screen**: Read / Bash / Edit / Write collapse to
   a one-line summary; long output shows `… +N more lines` and expands on click.
 - **Diffs you can actually read**: inline highlights for edit / write, side-by-side
@@ -32,10 +36,6 @@
 - **Long sessions stay fast**: context usage, session tokens and git stats are all
   event-driven caches, not per-frame session walks — Pi stays smooth after hours
   (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
-- **Safe to let the agent edit code**: `/rewind` snapshots files into a shadow git
-  repo (never touches your `.git`) before the first `edit`/`write` of each turn;
-  restore code to any earlier user turn, truncate the conversation and refill the
-  original prompt.
 - **Small conveniences**: `/context` breakdown, `/loaded` resource inventory and
   `@` references to past sessions / subagents.
 
@@ -49,6 +49,12 @@ pi install git:github.com/111222333huantong/pi-claude-code
 ```
 
 Run `/reload` after installation.
+
+Try it without changing `settings.json`:
+
+```bash
+pi -e npm:pi-claude-code
+```
 
 When installing manually with npm:
 
@@ -97,11 +103,11 @@ header reports the group's **total time**, each row its output volume (`12 lines
 
 > See [Relationship to upstream](#relationship-to-upstream) for what this fork adds.
 
-Renderer snapshots for `on` / `compact` modes: [default](./docs/tool-render-examples-default.md) · [compact](./docs/tool-render-examples-compact.md)
+Renderer snapshots for `on` / `compact` modes: [default](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/tool-render-examples-default.md) · [compact](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/tool-render-examples-compact.md)
 
 ## Configuration
 
-`/ccstyle` works best with defaults: **9 Essentials** on the first panel page, 11 more common keys under the `Advanced` tabs. Every other key still applies but stays out of the panel; see [`docs/CONFIG.md`](./docs/CONFIG.md) for the full list.
+`/ccstyle` works best with defaults: **9 Essentials** on the first panel page, 11 more common keys under the `Advanced` tabs. Every other key still applies but stays out of the panel; see [`docs/CONFIG.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/CONFIG.md) for the full list.
 
 ```jsonc
 {
@@ -266,16 +272,28 @@ and the 2.0 refactor and performance work only happened here.
 They patch the same renderer components, so **do not install both**; see
 *Coexisting with other UI extensions* above.
 
+## Choosing between similar extensions
+
+| What you want | Recommendation |
+| --- | --- |
+| Claude Code-style UI + `/rewind` code/conversation checkpoints + two-line statusline | This package |
+| A broader all-in-one TUI (header, editor, environment detection, copy buttons) | `pi-open-tui` |
+| Only Claude Code-style tool rows and rich diffs | `pi-claude-code-ui` |
+| Multiple tool-row styles, silent mode and project config | `pi-compact-tools` |
+
+This package only changes rendering and checkpoints. It adds no built-in tools and
+does not change Pi's permission model.
+
 ## Contributing
 
-Open an issue from the templates or send a PR; see [`CONTRIBUTING.md`](./CONTRIBUTING.md)
-for conventions. Please report security issues privately via [`SECURITY.md`](./SECURITY.md).
+Open an issue from the templates or send a PR; see [`CONTRIBUTING.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/CONTRIBUTING.md)
+for conventions. Please report security issues privately via [`SECURITY.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/SECURITY.md).
 
 ## Credits
 
-- Rich diffs are adapted from [`MasuRii/pi-tool-display`](https://github.com/MasuRii/pi-tool-display) (MIT). See [`extensions/renderer/tool/diff/ATTRIBUTION.md`](./extensions/renderer/tool/diff/ATTRIBUTION.md).
+- Rich diffs are adapted from [`MasuRii/pi-tool-display`](https://github.com/MasuRii/pi-tool-display) (MIT). See [`extensions/renderer/tool/diff/ATTRIBUTION.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/extensions/renderer/tool/diff/ATTRIBUTION.md).
 - The startup mascot and Loaded panel are ported from [`timvdhoorn/cc-my-pi`](https://github.com/timvdhoorn/cc-my-pi) (MIT), inspired by [`Phoobobo/pi-claude-code-tui`](https://github.com/Phoobobo/pi-claude-code-tui) (MIT).
 
 ## License
 
-[MIT](./LICENSE) © minuque (fork annotations, see LICENSE)
+[MIT](https://github.com/111222333huantong/pi-claude-code/blob/main/LICENSE) © minuque (fork annotations, see LICENSE)

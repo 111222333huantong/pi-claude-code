@@ -1,15 +1,43 @@
 # Changelog
 
 本文件记录本 fork（`pi-claude-code`）的对外变化。上游合并记录见
-[`docs/VENDOR.md`](./docs/VENDOR.md)。
+[`docs/VENDOR.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/VENDOR.md)。
 
-## [Unreleased]
+## [2.1.0] — 2026-12-28
 
 ### 新功能
 
 - **状态栏用量信息**：L1 在 ctx 后增加最近一条 assistant 的缓存命中率（≥80% green）与
   输出速率（`avg`/`live` + TTFT，受 `footerTokenRate` / `footerTokenRateMode` /
   `footerTokenRateTtft` 控制）；读数来自 `collectUsage` 增量缓存，不新增全分支扫描。
+
+### 重构
+
+- **Runtime 生命周期分层**：新增 SessionScope / FactoryScope owner 层，
+  esc-steer / 双 Esc 清除、working-message、footer 组件、statusline ticker 与
+  配置去抖的定时器/事件统一登记释放，`/reload` 后不再逐次累积。
+
+### 兼容与修复
+
+- **Pi 1.12.0 验证**：`npm run ci`（1088 过 / 1 跳过 / 0 失败）、`test:golden`
+  （37/37）与 `bench:check` 在 1.12.0 下全部通过；`drift:check` 基线升至
+  v1.12.0，覆盖 `tool-execution` 自渲染缓存、`markdown` 链接解析与 `tui`
+  `ChildLines` 缓存的复查结论。
+- **合并上游 v1.0.26–v1.0.28**：Git 查询超时整树终止与慢仓库轮询退避（#115）、
+  慢查询后刷新 Git 索引缓存、订阅标记改按 OAuth 鉴权判断、codemode /
+  ask_user_question settled 折叠缓存（#117）、compact 跳过惰性容器 children
+  读取并加防重入守卫（#118）。
+- **上游漂移巡检**：新增 `npm run drift:check` / `drift:update`，按 `PATCH_BETS`
+  对上游押注文件做哈希巡检；新增 `npm run test:windows` 子集脚本。
+
+### 文档与打包
+
+- **首屏定位重排**：把 `/rewind` 检查点提到首位，补 `pi -e npm:pi-claude-code`
+  试用命令与同类扩展选择表；同步英文 README 与 npm 描述。
+- **npm 页面链接修复**：README/CHANGELOG 中未随包发布的文档链接改为 GitHub
+  绝对地址；`files` 去重；`jiti` 仅测试使用，移至 `devDependencies`。
+- **测试环境固定 truecolor**：新增 `tests/helpers/truecolor-env.ts`，避免
+  `TERM=dumb` 或空 `COLORTERM` 环境下颜色断言降级误报。
 
 ## [2.0.0] — 2026-12-17
 
@@ -65,7 +93,7 @@
 
 ### 文档
 
-- 新增 [`docs/OPTIMIZATION-PLAN.md`](./docs/OPTIMIZATION-PLAN.md)：问题清单、
+- 新增 [`docs/OPTIMIZATION-PLAN.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/OPTIMIZATION-PLAN.md)：问题清单、
   逐项基准与实施结果、验收指标。
 - `diffIndicatorMode` 枚举修正为 `bars / classic / none`；Essentials 更正为 9 项。
 
@@ -83,7 +111,7 @@
 - **`/ccstyle` 收敛为 20 项 / 7 个 tab**：面板改用显式白名单
   `PANEL_VISIBLE_KEYS`，空分组不再显示；Thinking、Footer 两个 tab 保留各 1–2 个
   长期有用的键。其余键仍读值生效，全量键表见新增的
-  [`docs/CONFIG.md`](./docs/CONFIG.md)。
+  [`docs/CONFIG.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/CONFIG.md)。
 - README 配置示例从全量键压缩为 Essentials + Advanced 两段，减少误导。
 
 ### 界面

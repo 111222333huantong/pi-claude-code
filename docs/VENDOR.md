@@ -412,3 +412,24 @@
 - **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
 - **结果**：`npm run ci` 通过（1088 过 / 1 跳过 / 0 失败）；
   `npm run test:golden` 通过（37/37）。
+
+## 19. Pi 1.12.0 兼容复查（2026-12-28，本 fork 2.1.0）
+
+- **范围**：devDependencies 的 `@earendil-works/pi-{ai,coding-agent,tui}` 从
+  `^1.10.0` 升到 `^1.12.0`，`scripts/upstream-drift-baseline.json` 基线从
+  `v1.10.0` 刷到 `v1.12.0`；peerDependencies 仍保持 `*`。
+- **漂移文件复查**：
+  1. `tool-execution.ts`：新增 `selfLines` 自渲染缓存（`contentLines` 引用未变时
+     复用上次输出）与 `hideComponent` 清理。本 fork 走公开 `registerToolRenderer`，
+     不直接依赖该字段；卡片组件输入不变时输出稳定即可吃到缓存。
+  2. `markdown.ts`：新增 `resolveLink` / `showLinkUrls`，相对路径链接改为纯文本；
+     本 fork 的 `code-block.ts` 只对围栏行做后处理，测试通过。
+  3. `tui.ts`：`Container` 改为 `ChildLines` 缓存（`renderChildLines` /
+     `joinLines` / `getRenderedChildLines`），`isPlainContainer` 用
+     `component.render === containerRender` 判断。`transcript-gutter` 的实例级
+     `render` 包装会退出零拷贝快速路径，但正确性由 `sameLines` 兜底；测试通过。
+     后续 2.2.0 计划给 wrapper 加单槽 identity memo。
+- **结果**：本仓 1.12.0 下 `npm run ci` 通过（1088 过 / 1 跳过 / 0 失败）、
+  `npm run test:golden` 通过（37/37）、`npm run bench:check` perf gate ok；
+  `npm run drift:check` 退出码 0。另：`jiti` 仅测试使用，已从 `dependencies`
+  移到 `devDependencies`。

@@ -274,3 +274,14 @@ golden 37/37。
 - codemode 代码摘要：1.10 的 `highlightCode` 给整行铺垫底色，包装前缀也带 SGR，
   `highlightCodeSummary` 改按可见字符裁剪后校验，不再按正则剥包装。
 
+## 九、pi 1.12.0 验证（2026-12-28）
+
+pi 1.10.0 → 1.12.0 漂移检查有 3 个押注文件变更，均已逐条复查：
+`tool-execution.ts`（`selfLines` 自渲染缓存 + `hideComponent` 清理）、
+`markdown.ts`（`resolveLink` / `showLinkUrls`，相对链接渲染为纯文本）、
+`tui.ts`（`Container` `ChildLines` 跨帧缓存，`joinLines` 保持数组引用）。
+本扩展的 `transcript-gutter` / `code-block` 包装会退出 `isPlainContainer`
+零拷贝路径，但同内容行由 `sameLines` 兜底，行为无回归；2.2.0 补单槽 identity
+memo 恢复缓存收益。本仓 1.12.0 下 `npm run ci` 1088 过 / 1 跳过 / 0 失败，
+`test:golden` 37/37，`bench:check` 通过；`drift:update` 已把基线刷到 v1.12.0。
+

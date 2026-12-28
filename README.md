@@ -6,13 +6,14 @@
 </p>
 
 <p align="center">
-  <strong>简体中文</strong> · <a href="./README.en.md">English</a>
+  <strong>简体中文</strong> · <a href="https://github.com/111222333huantong/pi-claude-code/blob/main/README.en.md">English</a>
 </p>
 
 # pi-claude-code
 
-> 把 Claude Code 的终端观感搬进 Pi：工具卡与折叠、rich diff、compact 紧凑模式、
-> 两行状态栏和六套主题。不新增内置工具，装完 `/reload` 即用。
+> 把 Claude Code 的终端观感搬进 Pi，并带上 `/rewind` 检查点：工具卡与折叠、
+> rich diff、compact 紧凑模式、两行状态栏和六套主题。不新增内置工具，装完
+> `/reload` 即用。
 
 > **这是 TUI 渲染扩展，不是 Claude 订阅 provider。** 同名的
 > [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code)
@@ -20,6 +21,9 @@
 
 **为什么装它**
 
+- **敢让 agent 改代码**：`/rewind` 在每回合首次 `edit`/`write` 前把文件存进
+  shadow git（不动你的 `.git`），可把代码恢复到任一用户回合之前，对话同时截断
+  并把原文回填编辑器。这是本包与上游最明显的差异。
 - **工具输出不再刷屏**：Read / Bash / Edit / Write 收敛成一行摘要，长输出显示
   `… +N more lines`，单击展开看全量。
 - **diff 看得清**：edit / write 行内高亮、左右分栏、自动换行、`⋮ N lines` 省略；
@@ -27,9 +31,6 @@
 - **两种密度**：`on` 宽松卡片、`compact` 紧凑回合视图，`off` 一键还原原生渲染。
 - **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
   会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
-- **敢让 agent 改代码**：`/rewind` 在每回合首次 `edit`/`write` 前把文件存进
-  shadow git（不动你的 `.git`），可把代码恢复到任一用户回合之前，对话同时截断
-  并把原文回填编辑器。
 - **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
   session / subagent。
 
@@ -43,6 +44,12 @@ pi install git:github.com/111222333huantong/pi-claude-code
 ```
 
 安装后执行 `/reload`。
+
+想先试一次、不改 `settings.json`：
+
+```bash
+pi -e npm:pi-claude-code
+```
 
 手动用 npm 安装：
 
@@ -91,11 +98,11 @@ npm install pi-claude-code
 
 > 与上游的关系、能力差异见[「与上游的关系」](#与上游的关系)。
 
-`on` / `compact` 两种模式的渲染样例：[默认模式](./docs/tool-render-examples-default.md) · [紧凑模式](./docs/tool-render-examples-compact.md)
+`on` / `compact` 两种模式的渲染样例：[默认模式](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/tool-render-examples-default.md) · [紧凑模式](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/tool-render-examples-compact.md)
 
 ## 配置
 
-`/ccstyle` 装完即用最顺手——**9 项 Essentials** 在面板第一页，另 11 项常用键收在 `Advanced` 各 tab；其余键仍读值生效但不进面板，全量列表见 [`docs/CONFIG.md`](./docs/CONFIG.md)。
+`/ccstyle` 装完即用最顺手——**9 项 Essentials** 在面板第一页，另 11 项常用键收在 `Advanced` 各 tab；其余键仍读值生效但不进面板，全量列表见 [`docs/CONFIG.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/CONFIG.md)。
 
 ```jsonc
 {
@@ -244,16 +251,27 @@ Linux 上扩展接管 Ctrl+V（`[Image N]` + image 附件）；Windows/macOS 用
 
 两者 patch 同一批渲染组件，**不能同装**；详见[「与其他 UI 扩展共存」](#与其他-ui-扩展共存)。
 
+## 与同类扩展怎么选
+
+| 你想要 | 建议 |
+| --- | --- |
+| Claude Code 风格 + `/rewind` 代码/对话回滚 + 双行状态栏 | 本包 |
+| 更全的综合 TUI（顶栏、输入框、环境识别、复制按钮） | `pi-open-tui` |
+| 只想要 Claude Code 风格工具行和 rich diff | `pi-claude-code-ui` |
+| 只想要多风格工具行、静默模式、项目级配置 | `pi-compact-tools` |
+
+本包只做渲染与检查点，不新增内置工具，也不改变 Pi 的工具权限模型。
+
 ## 参与
 
-问题与想法走 issue 模板或直接开 PR；开发约定见 [`CONTRIBUTING.md`](./CONTRIBUTING.md)，
-安全问题请走[私密报告](./SECURITY.md)。
+问题与想法走 issue 模板或直接开 PR；开发约定见 [`CONTRIBUTING.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/CONTRIBUTING.md)，
+安全问题请走[私密报告](https://github.com/111222333huantong/pi-claude-code/blob/main/SECURITY.md)。
 
 ## 致谢
 
-- Rich diff 改编自 [`MasuRii/pi-tool-display`](https://github.com/MasuRii/pi-tool-display)（MIT）；详见 [`extensions/renderer/tool/diff/ATTRIBUTION.md`](./extensions/renderer/tool/diff/ATTRIBUTION.md)。
+- Rich diff 改编自 [`MasuRii/pi-tool-display`](https://github.com/MasuRii/pi-tool-display)（MIT）；详见 [`extensions/renderer/tool/diff/ATTRIBUTION.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/extensions/renderer/tool/diff/ATTRIBUTION.md)。
 - 启动头 mascot 与 Loaded 盘点移植自 [`timvdhoorn/cc-my-pi`](https://github.com/timvdhoorn/cc-my-pi)（MIT），其灵感来自 [`Phoobobo/pi-claude-code-tui`](https://github.com/Phoobobo/pi-claude-code-tui)（MIT）。
 
 ## 许可证
 
-[MIT](./LICENSE) © minuque（fork 续注见 LICENSE）
+[MIT](https://github.com/111222333huantong/pi-claude-code/blob/main/LICENSE) © minuque（fork 续注见 LICENSE）

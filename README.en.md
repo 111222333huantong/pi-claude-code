@@ -2,6 +2,8 @@
   <a href="https://pi.dev/packages?name=pi-claude-code"><img alt="Pi package catalog" src="https://img.shields.io/badge/Pi-package-58B7FF?style=flat-square"></a>
   <a href="https://www.npmjs.com/package/pi-claude-code"><img alt="npm version" src="https://img.shields.io/npm/v/pi-claude-code?style=flat-square&color=66E3C4"></a>
   <a href="https://www.npmjs.com/package/pi-claude-code"><img alt="npm downloads" src="https://img.shields.io/npm/dm/pi-claude-code?style=flat-square&color=58B7FF"></a>
+  <a href="https://github.com/111222333huantong/pi-claude-code/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/111222333huantong/pi-claude-code/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/111222333huantong/pi-claude-code/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-66E3C4?style=flat-square"></a>
   <a href="#compatibility"><img alt="Node.js 22.19+ or 24" src="https://img.shields.io/badge/Node.js-%E2%89%A522.19%20%C2%B7%2024-66E3C4?style=flat-square"></a>
 </p>
 
@@ -20,24 +22,11 @@
 > project handles Claude Pro/Max login; this package only changes rendering and
 > never sends requests or touches credentials.
 
-**Why install it**
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/6c858000-fdad-43f9-957f-4d0278648498"><img src="./assets/readme/preview.webp" alt="pi-claude-code terminal screenshot: mascot header, two-line statusline and the fullscreen back-to-bottom button" width="100%"></a>
+</p>
 
-- **Safe to let the agent edit code**: `/rewind` snapshots files into a shadow git
-  repo (never touches your `.git`) before the first `edit`/`write` of each turn;
-  restore code to any earlier user turn, truncate the conversation and refill the
-  original prompt. This is the clearest difference from upstream.
-- **Tool output stops flooding the screen**: Read / Bash / Edit / Write collapse to
-  a one-line summary; long output shows `… +N more lines` and expands on click.
-- **Diffs you can actually read**: inline highlights for edit / write, side-by-side
-  layout, word wrap and `⋮ N lines` gaps; WSL and Windows paths resolve the same
-  way as the official tools.
-- **Two densities**: `on` for roomy cards, `compact` for dense turns, `off` to hand
-  rendering back to Pi.
-- **Long sessions stay fast**: context usage, session tokens and git stats are all
-  event-driven caches, not per-frame session walks — Pi stays smooth after hours
-  (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
-- **Small conveniences**: `/context` breakdown, `/loaded` resource inventory and
-  `@` references to past sessions / subagents.
+<p align="center"><sub>Click the cover to play the demo video · <a href="#install">Install</a> · <a href="#why-install-it">Why install it</a> · <a href="#preview">More screenshots</a> · <a href="#features">Features</a> · <a href="#configuration">Configuration</a> · <a href="#choosing-between-similar-extensions">Comparison</a> · <a href="#faq">FAQ</a></sub></p>
 
 ## Install
 
@@ -62,11 +51,28 @@ When installing manually with npm:
 npm install pi-claude-code
 ```
 
+## Why install it
+
+- **Safe to let the agent edit code**: `/rewind` snapshots files into a shadow git
+  repo (never touches your `.git`) before the first `edit`/`write` of each turn;
+  restore code to any earlier user turn, truncate the conversation and refill the
+  original prompt. This is the clearest difference from upstream.
+- **Tool output stops flooding the screen**: Read / Bash / Edit / Write collapse to
+  a one-line summary; long output shows `… +N more lines` and expands on click.
+- **Diffs you can actually read**: inline highlights for edit / write, side-by-side
+  layout, word wrap and `⋮ N lines` gaps; WSL and Windows paths resolve the same
+  way as the official tools.
+- **Two densities**: `on` for roomy cards, `compact` for dense turns, `off` to hand
+  rendering back to Pi.
+- **Long sessions stay fast**: context usage, session tokens and git stats are all
+  event-driven caches, not per-frame session walks — Pi stays smooth after hours
+  (a same-gen footer got an issue for pinning CPU at 100% on long sessions).
+- **Small conveniences**: `/context` breakdown, `/loaded` resource inventory and
+  `@` references to past sessions / subagents.
+
 ## Preview
 
-<a href="https://github.com/user-attachments/assets/6c858000-fdad-43f9-957f-4d0278648498"><img src="./assets/readme/preview.webp" alt="pi-claude-code terminal screenshot: mascot header, two-line statusline and the fullscreen back-to-bottom button" width="100%"></a>
-
-Click the cover to play the demo video
+Demo video via the cover at the top. Close-ups below:
 
 **Tool cards and collapsing**: Read / Bash calls in one turn merge into a group; the
 header reports the group's **total time**, each row its output volume (`12 lines` /

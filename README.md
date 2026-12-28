@@ -2,6 +2,8 @@
   <a href="https://pi.dev/packages?name=pi-claude-code"><img alt="Pi package catalog" src="https://img.shields.io/badge/Pi-package-58B7FF?style=flat-square"></a>
   <a href="https://www.npmjs.com/package/pi-claude-code"><img alt="npm version" src="https://img.shields.io/npm/v/pi-claude-code?style=flat-square&color=66E3C4"></a>
   <a href="https://www.npmjs.com/package/pi-claude-code"><img alt="npm downloads" src="https://img.shields.io/npm/dm/pi-claude-code?style=flat-square&color=58B7FF"></a>
+  <a href="https://github.com/111222333huantong/pi-claude-code/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/111222333huantong/pi-claude-code/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="https://github.com/111222333huantong/pi-claude-code/blob/main/LICENSE"><img alt="MIT License" src="https://img.shields.io/badge/license-MIT-66E3C4?style=flat-square"></a>
   <a href="#兼容性"><img alt="Node.js 22.19+ or 24" src="https://img.shields.io/badge/Node.js-%E2%89%A522.19%20%C2%B7%2024-66E3C4?style=flat-square"></a>
 </p>
 
@@ -19,20 +21,11 @@
 > [`earendil-works/pi-claude-code`](https://github.com/earendil-works/pi-claude-code)
 > 负责 Claude Pro/Max 登录转发，与本包无关；本包只改渲染，不发请求、不碰凭据。
 
-**为什么装它**
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/6c858000-fdad-43f9-957f-4d0278648498"><img src="./assets/readme/preview.webp" alt="pi-claude-code 终端截图：mascot 启动头、两行状态栏与 fullscreen 回到底部按钮" width="100%"></a>
+</p>
 
-- **敢让 agent 改代码**：`/rewind` 在每回合首次 `edit`/`write` 前把文件存进
-  shadow git（不动你的 `.git`），可把代码恢复到任一用户回合之前，对话同时截断
-  并把原文回填编辑器。这是本包与上游最明显的差异。
-- **工具输出不再刷屏**：Read / Bash / Edit / Write 收敛成一行摘要，长输出显示
-  `… +N more lines`，单击展开看全量。
-- **diff 看得清**：edit / write 行内高亮、左右分栏、自动换行、`⋮ N lines` 省略；
-  WSL 与 Windows 路径都按官方语义解析。
-- **两种密度**：`on` 宽松卡片、`compact` 紧凑回合视图，`off` 一键还原原生渲染。
-- **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
-  会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
-- **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
-  session / subagent。
+<p align="center"><sub>点击封面播放演示视频 · <a href="#安装">安装</a> · <a href="#为什么装它">为什么装它</a> · <a href="#界面预览">更多截图</a> · <a href="#功能">功能</a> · <a href="#配置">配置</a> · <a href="#与同类扩展怎么选">同类对比</a> · <a href="#常见问题">FAQ</a></sub></p>
 
 ## 安装
 
@@ -57,11 +50,24 @@ pi -e npm:pi-claude-code
 npm install pi-claude-code
 ```
 
+## 为什么装它
+
+- **敢让 agent 改代码**：`/rewind` 在每回合首次 `edit`/`write` 前把文件存进
+  shadow git（不动你的 `.git`），可把代码恢复到任一用户回合之前，对话同时截断
+  并把原文回填编辑器。这是本包与上游最明显的差异。
+- **工具输出不再刷屏**：Read / Bash / Edit / Write 收敛成一行摘要，长输出显示
+  `… +N more lines`，单击展开看全量。
+- **diff 看得清**：edit / write 行内高亮、左右分栏、自动换行、`⋮ N lines` 省略；
+  WSL 与 Windows 路径都按官方语义解析。
+- **两种密度**：`on` 宽松卡片、`compact` 紧凑回合视图，`off` 一键还原原生渲染。
+- **长会话不卡**：ctx 用量、会话 token、git stats 全部事件驱动缓存，不逐帧扫全
+  会话——Pi 跑几个小时也稳定 60fps（上游同型 footer 曾因每帧重扫会话被报 100% CPU）。
+- **顺手的小工具**：`/context` 上下文分解、`/loaded` 资源盘点、`@` 引用历史
+  session / subagent。
+
 ## 界面预览
 
-<a href="https://github.com/user-attachments/assets/6c858000-fdad-43f9-957f-4d0278648498"><img src="./assets/readme/preview.webp" alt="pi-claude-code 终端截图：mascot 启动头、两行状态栏与 fullscreen 回到底部按钮" width="100%"></a>
-
-点击封面播放演示视频
+演示视频见顶部封面。下面按功能细看：
 
 **工具卡与折叠**：一个回合里的 Read / Bash 自动并组，组头报**总耗时**，组内每行报产出
 （`12 lines` / `3 matches`），`click to show more` 展开。

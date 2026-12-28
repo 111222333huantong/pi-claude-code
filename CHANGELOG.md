@@ -3,6 +3,14 @@
 本文件记录本 fork（`pi-claude-code`）的对外变化。上游合并记录见
 [`docs/VENDOR.md`](https://github.com/111222333huantong/pi-claude-code/blob/main/docs/VENDOR.md)。
 
+## [Unreleased]
+
+### 文档
+
+- **README 首屏优化**：中英文 README 顶部加入可点击的演示封面、快捷导航与 CI /
+  License 徽章，把安装步骤提到前面；新增社交分享预览图
+  `assets/readme/social-preview.png`。
+
 ## [2.1.0] — 2026-12-28
 
 ### 新功能

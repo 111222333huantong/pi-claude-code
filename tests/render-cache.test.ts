@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./helpers/truecolor-env.ts";
 import test from "node:test";
 import { initTheme } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
@@ -13,10 +14,7 @@ import { createDiffRenderCache } from "../extensions/renderer/tool/diff/diff-com
 import { toolViewportWidth } from "../extensions/renderer/tool/result.ts";
 import { formatToolInputBody } from "../extensions/renderer/tool/tool-io.ts";
 
-// pi 的 highlightCode 按 COLORTERM 判断 truecolor；无终端环境（CI）默认没有，
-// 本文件断言 `38;2;...` 语法色，测试进程内固定为 truecolor，避免环境差异。
-process.env.COLORTERM ??= "truecolor";
-
+// 本文件断言 `38;2;...` 语法色，truecolor 由首个 import 的 helper 固定。
 // cli-highlight 打底要读全局主题；正式运行由 pi 初始化
 initTheme("dark");
 

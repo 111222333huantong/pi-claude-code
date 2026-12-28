@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import "./helpers/truecolor-env.ts";
 import { join } from "node:path";
 import test from "node:test";
 

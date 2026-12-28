@@ -1,4 +1,5 @@
 import { ASSISTANT_TOGGLE_ROUND_KEY, TOOL_GROUPING_PARENT_KEY } from "../utils/patch-keys.ts";
+import type { ContainerLookup } from "./compact-container.ts";
 import type { CompactRound } from "./compact-round-engine.ts";
 import type { MountedRoundTail } from "./compact-state.ts";
 import {
@@ -16,8 +17,11 @@ export type CompactRoundTailDeps = {
 	roundToolCallIds: (round: CompactRound) => Set<string>;
 	roundMemberMatcher: (round: CompactRound) => (value: any) => boolean;
 	isOuterToolRow: (ids: Set<string>, value: any) => boolean;
-	tailContainerOf: (anchor: any) => any;
-	containerOfHost: (host: any) => any;
+	isDeferredContainer: (value: any) => boolean;
+	safeChildrenOf: (container: any) => any[] | undefined;
+	tailContainerStateOf: (anchor: any) => ContainerLookup;
+	removeTailHost: (tail: MountedRoundTail) => boolean;
+	scheduleDeferredRound: (round: CompactRound) => void;
 	allRounds: () => CompactRound[];
 	retryDeferredFinalize: (round: CompactRound) => boolean;
 };
@@ -29,21 +33,14 @@ export function createCompactRoundTail(deps: CompactRoundTailDeps) {
 		roundToolCallIds,
 		roundMemberMatcher,
 		isOuterToolRow,
-		tailContainerOf,
-		containerOfHost,
+		isDeferredContainer,
+		safeChildrenOf,
+		tailContainerStateOf,
+		removeTailHost,
+		scheduleDeferredRound,
 		allRounds,
 		retryDeferredFinalize,
 	} = deps;
-
-	/** 尾行实际所在容器；缓存的 container 过期时按树找回来。 */
-	const tailHostContainer = (tail: MountedRoundTail): any =>
-		containerOfHost(tail.host) ??
-		(tail.container?.children?.includes?.(tail.host) === true ? tail.container : undefined);
-
-	/** 摘尾行：按实际所在容器摘，避免缓存过期时摘了个空、行留在树上。 */
-	const removeTailHost = (tail: MountedRoundTail): void => {
-		tailHostContainer(tail)?.removeChild?.(tail.host);
-	};
 
 	const ensureTailHost = (round: CompactRound): MountedRoundTail => {
 		if (round.tail) return round.tail;
@@ -113,13 +110,30 @@ export function createCompactRoundTail(deps: CompactRoundTailDeps) {
 	const syncTailPosition = (round: CompactRound): void => {
 		const tail = round.tail;
 		if (!tail?.host) return;
-		const container =
-			tail.container?.children?.includes?.(round.anchor) === true
-				? tail.container
-				: tailContainerOf(round.anchor);
-		if (!container || !Array.isArray(container.children)) return;
+		let container: any;
+		const cached = tail.container;
+		if (cached && typeof cached === "object") {
+			if (isDeferredContainer(cached)) {
+				scheduleDeferredRound(round);
+				return;
+			}
+			if (safeChildrenOf(cached)?.includes(round.anchor)) container = cached;
+		}
+		if (!container) {
+			const state = tailContainerStateOf(round.anchor);
+			if (state.status === "deferred") {
+				scheduleDeferredRound(round);
+				return;
+			}
+			if (state.status !== "found") return;
+			container = state.container;
+		}
+		const children = safeChildrenOf(container);
+		if (!children) {
+			scheduleDeferredRound(round);
+			return;
+		}
 		tail.container = container;
-		const children = container.children as any[];
 		const ids = roundToolCallIds(round);
 		const live = roundLive(round);
 		const isMember = roundMemberMatcher(round);
@@ -184,8 +198,11 @@ export function createCompactRoundTail(deps: CompactRoundTailDeps) {
 	const unmountRoundTail = (round: CompactRound): void => {
 		const tail = round.tail;
 		if (!tail) return;
+		if (!removeTailHost(tail)) {
+			scheduleDeferredRound(round);
+			return;
+		}
 		round.tail = undefined;
-		removeTailHost(tail);
 		mountedTails.delete(tail);
 		if (tailByAnchor.get(round.anchor) === tail) tailByAnchor.delete(round.anchor);
 	};
@@ -256,7 +273,12 @@ export function createCompactRoundTail(deps: CompactRoundTailDeps) {
 	 * contentContainer——与旧行为一致。
 	 */
 	const mountRoundTail = (round: CompactRound, makeParts: (identity: any) => any[]): void => {
-		if (!tailContainerOf(round.anchor)) {
+		const state = tailContainerStateOf(round.anchor);
+		if (state.status === "deferred") {
+			scheduleDeferredRound(round);
+			return;
+		}
+		if (state.status === "missing") {
 			unmountRoundTail(round);
 			for (const part of makeParts(round.anchor)) {
 				round.anchor?.contentContainer?.addChild?.(part);
@@ -270,8 +292,6 @@ export function createCompactRoundTail(deps: CompactRoundTailDeps) {
 	};
 
 	return {
-		tailHostContainer,
-		removeTailHost,
 		ensureTailHost,
 		syncTailPosition,
 		unmountRoundTail,

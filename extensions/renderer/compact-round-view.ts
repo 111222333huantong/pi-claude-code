@@ -5,6 +5,7 @@
 
 import { ASSISTANT_TOGGLE_ROUND_KEY } from "../utils/patch-keys.ts";
 import { compactRoundCard } from "./compact-card.ts";
+import type { ContainerLookup } from "./compact-container.ts";
 import {
 	appendStopStatus,
 	compactAssistantLineComponent,
@@ -39,7 +40,8 @@ export type CompactRoundViewDeps = {
 	query?: any;
 	mountRoundTail: (round: any, makeParts: (identity: any) => any[]) => void;
 	unmountRoundTail: (round: any) => void;
-	tailContainerOf: (anchor: any) => any;
+	tailContainerStateOf: (anchor: any) => ContainerLookup;
+	scheduleDeferredRound: (round: any) => void;
 };
 
 export function createCompactRoundViews(deps: CompactRoundViewDeps) {
@@ -59,7 +61,8 @@ export function createCompactRoundViews(deps: CompactRoundViewDeps) {
 		liveSlotToolIds,
 		mountRoundTail,
 		unmountRoundTail,
-		tailContainerOf,
+		tailContainerStateOf,
+		scheduleDeferredRound,
 	} = deps;
 
 	/**
@@ -225,7 +228,8 @@ export function createCompactRoundViews(deps: CompactRoundViewDeps) {
 			// 展开内容留在摘要行那个位置：回合最后一个成员（含 write/edit）之后。
 			// 放进 anchor 内部会跳到回合起点，盖到中间的 write/edit 上面。
 			// anchor 未挂进 transcript 时没有这个位置，退回 anchor 内部。
-			const mounted = Boolean(tailContainerOf(round.anchor));
+			const containerState = tailContainerStateOf(round.anchor);
+			const mounted = containerState.status === "found";
 			const toolsById = new Map<string, any>();
 			for (const tool of trackedToolComponents) {
 				if (typeof tool?.toolCallId === "string") toolsById.set(tool.toolCallId, tool);
@@ -344,7 +348,9 @@ export function createCompactRoundViews(deps: CompactRoundViewDeps) {
 			flushPanel();
 			// anchorChildren 只剩面板件（spacer+panelBoundSpacer 都是 childAtRow 组件）：
 			// 面板挂回摘要行原位，text 已在各自组件上。
-			if (mounted) {
+			if (containerState.status === "deferred") {
+				scheduleDeferredRound(round);
+			} else if (mounted) {
 				if (anchorChildren.length > 0) mountRoundTail(round, () => anchorChildren);
 				else unmountRoundTail(round);
 			} else {

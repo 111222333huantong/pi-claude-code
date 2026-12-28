@@ -4,8 +4,7 @@
  */
 import { config } from "../config/config.ts";
 import { subscribeTicker } from "../feature/shell/spinner-ticker.ts";
-import { walkComponentTree } from "../utils/component-tree.ts";
-import { TOOL_GROUPING_PARENT_KEY } from "../utils/patch-keys.ts";
+import { createCompactContainerAccess } from "./compact-container.ts";
 import { isRunningTool, isUsableTimestamp } from "./compact-round-state.ts";
 import { createCompactRoundTail } from "./compact-round-tail.ts";
 import {
@@ -13,6 +12,7 @@ import {
 	isUserMessageComponent,
 	type MountedRoundTail,
 	mountedTails,
+	refreshTrackedComponents,
 	setCompactRoundToolExpansion,
 	tailByAnchor,
 	trackedToolComponents,
@@ -146,6 +146,64 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 			if (round) rounds.add(round);
 		}
 		return [...rounds];
+	};
+
+	const containers = createCompactContainerAccess();
+	const {
+		isDeferredContainer,
+		safeChildrenOf,
+		tailContainerStateOf,
+		tailHostContainerState,
+		removeTailHost,
+	} = containers;
+
+	const deferredRounds = new Set<CompactRound>();
+	let deferredRebuildPending = false;
+	let deferredFlushScheduled = false;
+	let inDeferredFlush = false;
+
+	const scheduleDeferredFlush = (): void => {
+		if (deferredFlushScheduled || inDeferredFlush || !patch.active) return;
+		deferredFlushScheduled = true;
+		queueMicrotask(() => {
+			deferredFlushScheduled = false;
+			if (!patch.active || config.mode !== "compact") {
+				deferredRounds.clear();
+				deferredRebuildPending = false;
+				return;
+			}
+			inDeferredFlush = true;
+			try {
+				if (deferredRebuildPending) {
+					deferredRebuildPending = false;
+					deferredRounds.clear();
+					resetRounds();
+					patch.assertAssistantOwnership();
+					refreshTrackedComponents();
+					sweepOrphanTails();
+					settleTrailingRound();
+					requestRender();
+					return;
+				}
+				const rounds = [...deferredRounds];
+				deferredRounds.clear();
+				const live = new Set(allRounds());
+				let changed = false;
+				for (const round of rounds) {
+					if (!live.has(round)) continue;
+					renderRound(round);
+					changed = true;
+				}
+				if (changed) requestRender();
+			} finally {
+				inDeferredFlush = false;
+			}
+		});
+	};
+
+	const scheduleDeferredRound = (round: CompactRound): void => {
+		deferredRounds.add(round);
+		scheduleDeferredFlush();
 	};
 
 	/** 会话是否空闲：回合活性的事实来源，取不到就当没空闲（宁可保留 Running）。 */
@@ -377,49 +435,15 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 	};
 
 	/**
-	 * anchor 所在的 transcript 容器（pi chatContainer）。
-	 * 优先走分组补丁在 addChild 时挂的父指针；没有则沿 tui 组件树找直属父容器。
-	 */
-	const tailContainerOf = (anchor: any): any => {
-		const keyed = anchor?.[TOOL_GROUPING_PARENT_KEY];
-		if (keyed && Array.isArray(keyed.children) && keyed.children.includes(anchor)) {
-			return keyed;
-		}
-		let found: any;
-		walkComponentTree(getToolMouseTui(), (value: any) => {
-			if (found) return false;
-			if (Array.isArray(value?.children) && value.children.includes(anchor)) {
-				found = value;
-				return false;
-			}
-			return undefined;
-		});
-		return found;
-	};
-
-	/** 组件在树里的直属父容器。TUI 切换/reparent 后缓存的 container 会过期。 */
-	const containerOfHost = (host: any): any => {
-		let found: any;
-		walkComponentTree(getToolMouseTui(), (value: any) => {
-			if (found) return false;
-			if (Array.isArray(value?.children) && value.children.includes(host)) {
-				found = value;
-				return false;
-			}
-			return undefined;
-		});
-		return found;
-	};
-
-	/**
 	 * 新组件与回合已有成员之间是否隔着一条用户消息。隔着就说明这是下一回合的内容：
 	 * steer 消息插进了回合中间，或上一回合没有正文就收尾、用户又问了新问题。
 	 * 组件还没挂进容器时判断不了，按不隔开处理（会话重放的 refresh 会再求值一次）。
 	 */
 	const crossesUserMessage = (round: CompactRound, component: any): boolean => {
-		const container = tailContainerOf(round.anchor);
-		const children = container?.children;
-		if (!Array.isArray(children)) return false;
+		const state = tailContainerStateOf(round.anchor);
+		if (state.status !== "found") return false;
+		const children = safeChildrenOf(state.container);
+		if (!children) return false;
 		const index = children.indexOf(component);
 		if (index < 0) return false;
 		const isMember = roundMemberMatcher(round);
@@ -468,14 +492,15 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 		roundToolCallIds,
 		roundMemberMatcher,
 		isOuterToolRow,
-		tailContainerOf,
-		containerOfHost,
+		isDeferredContainer,
+		safeChildrenOf,
+		tailContainerStateOf,
+		removeTailHost,
+		scheduleDeferredRound,
 		allRounds,
 		retryDeferredFinalize,
 	});
 	const {
-		tailHostContainer,
-		removeTailHost,
 		ensureTailHost,
 		syncTailPosition,
 		unmountRoundTail,
@@ -511,7 +536,10 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 				const anchor = round.anchor;
 				if (!anchor || tailByAnchor.get(anchor) === tail) continue;
 			}
-			removeTailHost(tail);
+			if (!removeTailHost(tail)) {
+				if (round) scheduleDeferredRound(round);
+				continue;
+			}
 			mountedTails.delete(tail);
 			if (round?.anchor && tailByAnchor.get(round.anchor) === tail) {
 				tailByAnchor.delete(round.anchor);
@@ -532,14 +560,19 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 		// 一致；同 anchor 重建回合时 ensureTailHost 去重摘除），非 compact 摘掉，
 		// 别把紧凑摘要带进 default 渲染。
 		for (const tail of [...mountedTails]) {
-			const container = tailHostContainer(tail);
-			if (!container) {
+			const state = tailHostContainerState(tail);
+			if (state.status === "deferred") {
+				deferredRebuildPending = true;
+				scheduleDeferredFlush();
+				continue;
+			}
+			if (state.status !== "found") {
 				mountedTails.delete(tail);
 				continue;
 			}
-			tail.container = container;
+			tail.container = state.container;
 			if (config.mode === "compact") continue;
-			container.removeChild(tail.host);
+			state.container.removeChild(tail.host);
 			mountedTails.delete(tail);
 			if (tail.round?.tail === tail) tail.round.tail = undefined;
 			if (tail.round?.anchor && tailByAnchor.get(tail.round.anchor) === tail) {
@@ -614,12 +647,11 @@ export function createCompactRoundEngine(deps: CompactRoundEngineDeps) {
 		collapseTools,
 		markRoundToolUserExpanded,
 		roundHasLiveWork,
-		tailContainerOf,
-		containerOfHost,
+		tailContainerStateOf,
+		scheduleDeferredRound,
 		crossesUserMessage,
 		joinableActiveRound,
 		joinOrCreateRound,
-		tailHostContainer,
 		removeTailHost,
 		ensureTailHost,
 		syncTailPosition,

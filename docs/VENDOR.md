@@ -383,3 +383,32 @@
 - **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
 - **结果**：`npm run lint`、`npm run typecheck` 通过；`npm test` 1066 过 /
   1 跳过 / 0 失败。
+
+## 18. 合并记录（`upstream/main d8136b1` v1.0.28）
+
+- **基线**：`41431d8`（v1.0.27）→ `d8136b1`（v1.0.28），3 个上游提交：
+  `58cb46c` 缓存 codemode / ask_user_question 折叠后的 settled 输出（#117）、
+  `f68b039` compact 跳过惰性容器 children 读取并防重入（#118）、`d8136b1` 版本号。
+- **收进**：codemode 与 ask_user_question 的折叠态结果组件按 width / hover /
+  settled 状态缓存整行输出，展开态与运行中照旧重算；`component-tree.ts` 的
+  `walkComponentTree` 跳过 `isHoldingBack === true` 的惰性容器，不再触发其
+  `children` getter；compact 在容器 `children` 读取期间加 `WeakSet` 重入守卫，
+  `children` getter 同步重入 `updateContent` 时不再栈溢出，惰性容器解除阻塞后经
+  microtask 补挂尾行/重绘。
+- **适配 fork 拆分架构**：#118 原先落在单文件 `compact-mode.ts`；本 fork 已拆成
+  `compact-mode` / `compact-round-engine` / `compact-round-tail` /
+  `compact-round-view` / `compact-state`，故新增
+  `extensions/renderer/compact-container.ts` 承载共享 `childrenReadGuard` 与
+  `ContainerLookup`（`found` / `deferred` / `missing`）容器查找/摘除；
+  `compact-round-engine.ts` 承接 `deferredRounds` 与 microtask flush 状态机，
+  `compact-round-tail.ts`、`compact-round-view.ts` 改用安全的容器状态读取并
+  在 deferred 时调度延后重绘。
+- **冲突取舍**：`extensions/renderer/compact-mode.ts` 取 ours（只剩补丁装配），
+  `CHANGELOG.md` / `package.json` / `package-lock.json` 取 ours（fork 包名、
+  2.0.0 版本线、fork 变更记录结构）；上游 1.0.28 说明收在本节。
+- **测试**：上游新增的 `tests/compact-mode.test.ts`（惰性容器/microtask 重挂、
+  children getter 重入不栈溢出）、`tests/ask-user-question-render.test.ts`、
+  `tests/codemode-render.test.ts` 用例全部保留并通过。
+- **版本与文档**：本次只同步上游代码，不改 fork 的 package version。
+- **结果**：`npm run ci` 通过（1088 过 / 1 跳过 / 0 失败）；
+  `npm run test:golden` 通过（37/37）。

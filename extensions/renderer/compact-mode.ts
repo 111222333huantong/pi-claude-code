@@ -198,7 +198,8 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		flushSettle,
 		renderAssistantWithoutThinking,
 		collapseTools,
-		tailContainerOf,
+		tailContainerStateOf,
+		scheduleDeferredRound,
 		unmountRoundTail,
 		joinableActiveRound,
 		joinOrCreateRound,
@@ -231,7 +232,8 @@ export function installCompactMode(deps: CompactModeInstallDeps): CompactModeHoo
 		liveSlotToolIds: engine.liveSlotToolIds,
 		mountRoundTail,
 		unmountRoundTail,
-		tailContainerOf,
+		tailContainerStateOf,
+		scheduleDeferredRound,
 	});
 	const renderRound = (round: CompactRound): void => views.renderRound(round);
 
